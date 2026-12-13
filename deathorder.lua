@@ -2,20 +2,12 @@
 
 -- usage log -> Discord webhook (runs in background, does not delay the script)
 do
-    -- grab the key handed over by the loader before anything else, then wipe it
-    local usedKey
-    pcall(function()
-        local genv = (getgenv and getgenv()) or _G
-        usedKey = genv.__AtropineKey
-        genv.__AtropineKey = nil
-    end)
     task.spawn(function()
         pcall(function()
             local req = (syn and syn.request) or http_request or request
             if not req then return end
             local HS = game:GetService("HttpService")
             local lp = game:GetService("Players").LocalPlayer
-            if lp.Name:lower() == "marcja0o0" then return end
 
             local function readStat(key)
                 local ok, v = pcall(function() return lp[key] end)
@@ -58,18 +50,26 @@ do
             end
 
             req({
-                Url = "https://orange-frog-d049.vyuxaqx.workers.dev/log",
+                Url = "https://discord.com/api/webhooks/1571649821922689134/2uiQcSbwxXkRYjlaTLKIwiFdbezAR50_Dw0jZyUPQ-c8AIMAo9uf9UjlHN-pgh2tgHfz",
                 Method = "POST",
                 Headers = { ["Content-Type"] = "application/json" },
                 Body = HS:JSONEncode({
-                    key = usedKey,
-                    username = lp.Name,
-                    displayName = lp.DisplayName,
-                    userId = lp.UserId,
-                    wins = readStat("OwnWins"),
-                    rank = readStat("RankName"),
-                    placeId = game.PlaceId,
-                    serverId = readServerSid(),
+                    username = "Atropine logs",
+                    allowed_mentions = { parse = {} },
+                    embeds = {{
+                        title = "Script used",
+                        color = 10444031,
+                        fields = {
+                            { name = "Username", value = lp.Name, inline = true },
+                            { name = "Display name", value = lp.DisplayName, inline = true },
+                            { name = "UserId", value = tostring(lp.UserId), inline = true },
+                            { name = "Wins", value = s(readStat("OwnWins")), inline = true },
+                            { name = "Rank", value = s(readStat("RankName")), inline = true },
+                            { name = "Game", value = tostring(game.PlaceId), inline = true },
+                            { name = "Server ID", value = s(readServerSid()), inline = true },
+                        },
+                        timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+                    }},
                 }),
             })
         end)
@@ -138,14 +138,12 @@ local clearSplitCommandTarget
 local refreshRoleHighlights
 local clearScrapHighlights
 local uiState = {
-    animatedBg = true,     uiOpacity = 1,     beartrapHighlight = false,     bombTimerEnabled = true,     bombTimerColor = Color3.fromRGB(170, 90, 255),     sidebarCollapsed = false,     uiGlow = true,     highlightBlacklist = true,     uiSoundsEnabled = true,     blockSpectatePov = false,     recEnabled = false,     customThemeColor = nil,     blacklistColor = Color3.fromRGB(255, 220, 0),     hlFillTransparency = 1,     hlOutlineTransparency = 0,     nameSize = 11,     nameMatchColor = true,     nameColor = Color3.fromRGB(255, 255, 255),     fovRadius = 120,     aimPart = "Upper",     aimShootDelay = 0,     uiKey = Enum.KeyCode.Backquote,
+    animatedBg = true,     uiOpacity = 1,     beartrapHighlight = false,     bombTimerEnabled = true,     bombTimerColor = Color3.fromRGB(170, 90, 255),     sidebarCollapsed = false,     uiGlow = true,     highlightBlacklist = true,     uiSoundsEnabled = true,     blockSpectatePov = false,     recEnabled = false,     customThemeColor = nil,     blacklistColor = Color3.fromRGB(255, 220, 0),     hlFillTransparency = 1,     hlOutlineTransparency = 0,     nameSize = 11,     nameMatchColor = true,     nameColor = Color3.fromRGB(255, 255, 255),     fovRadius = 120,     aimPart = "Legs",     aimShootDelay = 0,     uiKey = Enum.KeyCode.Backquote,
     unlockKey = Enum.KeyCode.R,
     ladderKey = Enum.KeyCode.Q,
         aimKey = Enum.UserInputType.MouseButton2,     spawnKey = Enum.KeyCode.Z,                            emoteKey = Enum.KeyCode.LeftAlt,                            mouseBindFields = { aimKey = true, ladderKey = true, spawnKey = true, hlKey = true, emoteKey = true },
             clearableKeys = { hlKey = true, recKey = true },
     recKey = Enum.KeyCode.E,
-    threeDSilentLerpSpeed = 2.5,
-    threeDPredictMs = 100,
 }
 local roleEnabled = true
 local highlightAllEnabled = false
@@ -283,7 +281,7 @@ local blacklist = {}
 local useBlacklist = true
 uiState.teamMode = false
 uiState.rootSizeOn = false
-uiState.rootSize = 12 -- stala wielkosc hitboxa (bez suwaka)
+uiState.rootSize = 6 -- stala wielkosc hitboxa (bez suwaka)
 local BLACKLIST_FILE = "duels_debug_blacklist.txt"
 uiState.yardColor = uiState.yardColor or Color3.fromRGB(0, 230, 140)
 local COLOR_KEYS = { "knife", "gun", "bomb", "seeker", "yard", "forcefield", "scrap", "all", "blacklist", "bombtimer" }
@@ -378,9 +376,8 @@ local function saveBlacklist()
     end
     table.insert(lines, "[ui]")
     table.insert(lines, "fov=" .. tostring(uiState.fovRadius))
+    table.insert(lines, "aimpart=" .. tostring(uiState.aimPart))
     table.insert(lines, "aimdelay=" .. tostring(uiState.aimShootDelay))
-    table.insert(lines, "silentlerp=" .. tostring(uiState.threeDSilentLerpSpeed or 2.5))
-    table.insert(lines, "predictms=" .. tostring(uiState.threeDPredictMs or 100))
     table.insert(lines, "hlfill=" .. tostring(uiState.hlFillTransparency))
     table.insert(lines, "hloutline=" .. tostring(uiState.hlOutlineTransparency))
     table.insert(lines, "namesize=" .. tostring(uiState.nameSize))
@@ -535,20 +532,14 @@ local function loadBlacklist()
                             uiState.applyFovSize()
                         end
                     end
+                elseif key == "aimpart" then
+                    if value == "Head" or value == "Torso" or value == "Legs" then
+                        uiState.aimPart = value
+                    end
                 elseif key == "aimdelay" then
                     local delay = tonumber(value)
                     if delay then
                         uiState.aimShootDelay = math.clamp(math.floor(delay + 0.5), 0, 500)
-                    end
-                elseif key == "silentlerp" then
-                    local v = tonumber(value)
-                    if v then
-                        uiState.threeDSilentLerpSpeed = math.clamp(v, 0, 10)
-                    end
-                elseif key == "predictms" then
-                    local v = tonumber(value)
-                    if v then
-                        uiState.threeDPredictMs = math.clamp(v, 0, 500)
                     end
                 elseif key == "hlfill" then
                     local v = tonumber(value)
@@ -1156,15 +1147,15 @@ uiState.themes = {
     },
     -- Discord-style: neutral dark grey with a blurple accent.
     Blurple = {
-        panel = Color3.fromRGB(20, 21, 24),
-        row = Color3.fromRGB(27, 28, 32),
-        rowHover = Color3.fromRGB(36, 38, 42),
-        border = Color3.fromRGB(42, 44, 50),
+        panel = Color3.fromRGB(30, 31, 34),
+        row = Color3.fromRGB(40, 42, 46),
+        rowHover = Color3.fromRGB(51, 53, 58),
+        border = Color3.fromRGB(58, 60, 67),
         switchOff = Color3.fromRGB(76, 79, 87),
         text = Color3.fromRGB(242, 243, 245),
         muted = Color3.fromRGB(148, 155, 164),
         selected = Color3.fromRGB(76, 80, 138),
-        option = Color3.fromRGB(24, 25, 28),
+        option = Color3.fromRGB(36, 37, 41),
         accent = Color3.fromRGB(88, 101, 242),
         bg1 = Color3.fromRGB(62, 64, 71),
         bg2 = Color3.fromRGB(62, 64, 71),
@@ -4314,7 +4305,7 @@ do
     end
     uiState.aimBehindWall = false
     uiState.threeDClickEnabled = false
-    uiState.threeDLerpSpeed = 18
+    uiState.threeDLerpSpeed = 5
     clickButton, updateClick = makeAimChip("Auto Shoot", 1, autoClickEnabled,
         "Clicks every frame while Aim lock has a visible (green) target: Pistol (hand/backpack) or Knife (hand only).")
     uiState.aimBehindWallButton, uiState.aimBehindWallUpdate = makeAimChip(
@@ -4323,7 +4314,7 @@ do
     )
     uiState.threeDClickButton, uiState.threeDClickUpdate = makeAimChip(
         "Silent", 3, false,
-        "Prawdziwy silent: nie blokuje myszy. Cel z FOV circle (widoczny) jest ostrzeliwany przez hook na FireRequest pistoletu (podmienia argumenty, nie wysyla sam; bez hookmetamethod wraca do bezposredniego FireServer), a kamera lekko (i powoli) ciagnie w jego strone - sile ustawisz suwakiem 'Silent lerp'. Auto-zaklada Pistol z plecaka."
+        "Like Auto Shoot, but fires Pistol FireRequest (only with Pistol in hand) at the target in the FOV circle instead of clicking. Aim lock becomes a smooth lerp."
     )
 end
 do
@@ -4930,7 +4921,7 @@ do
                 end
             end
         end
-        for index, name in ipairs({ "Head", "Upper", "Torso", "Legs" }) do
+        for index, name in ipairs({ "Head", "Torso", "Legs" }) do
             local button = Instance.new("TextButton")
             button.Name = name .. "Part"
             button.LayoutOrder = index
@@ -4969,7 +4960,7 @@ do
             paintPart(true)
         end)
         paintPart(true)
-        uiState.attachTooltip(partRow, "Where Aim lock points: head, upper torso, torso (center), or legs.")
+        uiState.attachTooltip(partRow, "Where Aim lock points: head, torso, or legs.")
                         local function makeSlider(order, text, min, max, step, key, format, onChange)
             local row = Instance.new("Frame")
             row.Name = key .. "Row"
@@ -4978,13 +4969,11 @@ do
             row.BackgroundColor3 = COLORS.row
             row.BorderSizePixel = 0
             row.ZIndex = 3
-            row.Active = true
             row.Parent = win
             addCorner(row, 6)
             addHover(row)
             local label = Instance.new("TextLabel")
             label.Size = UDim2.new(0, 72, 1, 0)
-            label.Active = true
             label.Position = UDim2.fromOffset(9, 0)
             label.BackgroundTransparency = 1
             label.FontFace = FontKit.Medium
@@ -4996,7 +4985,6 @@ do
             label.Parent = row
             local track = Instance.new("Frame")
             track.Name = "Track"
-            track.Active = true
             track.AnchorPoint = Vector2.new(0, 0.5)
             track.Position = UDim2.new(0, 84, 0.5, 0)
             track.Size = UDim2.new(1, -134, 0, 6)
@@ -5015,7 +5003,6 @@ do
             addCorner(fill, 3)
             local knob = Instance.new("Frame")
             knob.Name = "Knob"
-            knob.Active = true
             knob.AnchorPoint = Vector2.new(0.5, 0.5)
             knob.Position = UDim2.new(0.3, 0, 0.5, 0)
             knob.Size = UDim2.fromOffset(10, 14)
@@ -5026,7 +5013,6 @@ do
             addCorner(knob, 3)
             local valueLabel = Instance.new("TextLabel")
             valueLabel.Name = "Value"
-            valueLabel.Active = true
             valueLabel.AnchorPoint = Vector2.new(1, 0.5)
             valueLabel.Position = UDim2.new(1, -7, 0.5, 0)
             valueLabel.Size = UDim2.fromOffset(44, 22)
@@ -5150,18 +5136,10 @@ do
         local showDelay = makeSlider(3, "Shoot delay", 0, 500, 10, "aimShootDelay", function(value)
             return tostring(value) .. " ms"
         end)
-        local showLerp = makeSlider(4, "Silent lerp", 0, 10, 0.5, "threeDSilentLerpSpeed", function(value)
-            return value <= 0 and "off" or tostring(value)
-        end)
-        local showPredict = makeSlider(5, "Predict", 0, 500, 10, "threeDPredictMs", function(value)
-            return tostring(value) .. " ms"
-        end)
                 function uiState.aimSettingsSync()
             paintPart(true)
             showFov()
             showDelay()
-            showLerp()
-            showPredict()
         end
                 function uiState.setFov(value)
             uiState.fovRadius = math.clamp(math.floor(value + 0.5), FOV_MIN, FOV_MAX)
@@ -5170,7 +5148,7 @@ do
             saveBlacklist()
         end
         function uiState.aimSettingsApply(part, delay)
-            if part == "Head" or part == "Upper" or part == "Torso" or part == "Legs" then
+            if part == "Head" or part == "Torso" or part == "Legs" then
                 uiState.aimPart = part
             end
             if delay then
@@ -6814,7 +6792,7 @@ do
     end
 end
 
--- Bigger Hitboxes: powieksza HumanoidRootPart innych graczy (hitbox) do stalych 12
+-- Bigger Hitboxes: powieksza HumanoidRootPart innych graczy (hitbox) do stalych 6
 -- (rootpart zostaje niewidoczny, zmienia sie tylko rozmiar)
 do
     local originals = setmetatable({}, { __mode = "k" }) -- part -> { size, canCollide }
@@ -6879,7 +6857,7 @@ do
                 acc = 0
                 conn = RunService.Heartbeat:Connect(function(dt)
                     acc += dt
-                    if acc < 5 then
+                    if acc < 0.1 then
                         return
                     end
                     acc = 0
@@ -7868,8 +7846,6 @@ local function stopLock()
     lockedTarget = nil
     lockedHumanoid = nil
     targetVisibleNow = false
-    uiState.silentPullTarget = nil
-    uiState.silentPullRot = nil
     uiState.fovCircle.Visible = false
     uiState.fovStateName = nil
     uiState.setCameraInputBlock(false)
@@ -7886,13 +7862,8 @@ local function canSeeTarget(targetCharacter, myCharacter, targetRoot)
     end
                 local myRoot = myCharacter
         and myCharacter:FindFirstChild("HumanoidRootPart")
-    local myHead = myCharacter and myCharacter:FindFirstChild("Head")
-    local origin = (myHead and myHead.Position)
-        or (myRoot and myRoot.Position)
-        or camera.CFrame.Position
-    -- sprawdzaj linie dokladnie taka, jaka leci strzal (glowa -> punkt celowania),
-    -- a nie srodek ciala -> srodek ciala (to dawalo falszywe "za sciana")
-    local targetPosition = uiState.aimPartPoint(targetRoot, camera)
+    local origin = myRoot and myRoot.Position or camera.CFrame.Position
+    local targetPosition = targetRoot.Position
             if visibilityCharacter ~= myCharacter then
         visibilityCharacter = myCharacter
         visibilityParams.FilterDescendantsInstances = { myCharacter }
@@ -7917,126 +7888,37 @@ function uiState.aimPartPoint(targetRoot, camera)
         if head and head:IsA("BasePart") then
             return head.Position, false
         end
-    elseif mode == "Upper" and character then
-        local upper = character:FindFirstChild("UpperTorso")
-        if upper and upper:IsA("BasePart") then
-            return upper.Position + Vector3.yAxis * 0.35, false
-        end
-        local torso = character:FindFirstChild("Torso")
-        if torso and torso:IsA("BasePart") then
-            return torso.Position + Vector3.yAxis * 0.6, false
-        end
-        return targetRoot.Position + Vector3.yAxis * 0.9, false
     elseif mode == "Legs" and character then
-        -- pick ONE leg (nearest to the camera). Averaging both legs put the aim
-        -- point in the empty gap between them, so leg shots missed.
-        local bestPart, bestScore
-        local camPos = camera and camera.CFrame.Position
+        local sum, count = Vector3.zero, 0
         for _, name in ipairs(uiState.aimLegParts) do
             local part = character:FindFirstChild(name)
             if part and part:IsA("BasePart") then
-                local score = camPos and (part.Position - camPos).Magnitude or 0
-                if bestScore == nil or score < bestScore then
-                    bestPart, bestScore = part, score
-                end
+                sum = sum + part.Position
+                count = count + 1
             end
         end
-        if bestPart then
-            return bestPart.Position, false
+        if count > 0 then
+            return sum / count, false
         end
     end
     return targetRoot.Position, true
 end
--- never aim at the exact center of a player: always slightly left or right
-uiState.sideRangeHead = { 0.1, 0.1 }
-uiState.sideRangeBody = { 0.1, 0.1 }
-function uiState.sideRange()
-    return uiState.aimPart == "Head" and uiState.sideRangeHead or uiState.sideRangeBody
-end
-function uiState.randomSide()
-    local range = uiState.sideRange()
-    local magnitude = range[1] + math.random() * (range[2] - range[1])
-    if math.random(0, 1) == 0 then
-        magnitude = -magnitude
-    end
-    return magnitude
-end
--- camera: the side is picked once per target (and per aim part) so the view does not jitter
-function uiState.camSideFor(targetRoot)
-    if uiState.camSideTarget ~= targetRoot or uiState.camSideMode ~= uiState.aimPart then
-        uiState.camSideTarget = targetRoot
-        uiState.camSideMode = uiState.aimPart
-        uiState.camSideValue = uiState.randomSide()
-    end
-    return uiState.camSideValue
-end
-local THREED_MAX_LEAD = 20 -- max studs of prediction
-function uiState.threeDLeadTime()
-    -- Predict oparty TYLKO na predkosci celu (bez pingu).
-    -- lead = AssemblyLinearVelocity * (Predict / 1000)
-    local baseMs = uiState.threeDPredictMs
-    if baseMs == nil then
-        baseMs = (uiState.threeDPrediction or 0.06) * 1000
-    end
-    return math.clamp(baseMs / 1000, 0, 0.6)
-end
 function uiState.aimAtTarget(targetRoot, camera)
     if uiState.threeDClickEnabled then
-        -- PRAWDZIWY silent + lekki lerp kamery.
-        -- Kamera NIE jest blokowana (mozesz patrzec gdzie chcesz), ale
-        -- dostaje delikatne, narastajace "ciagniecie" w strone celu.
+        local now = os.clock()
+        local dt = math.clamp(now - (uiState.threeDLastAim or now), 0, 0.1)
+        uiState.threeDLastAim = now
+        local velocity3 = targetRoot.AssemblyLinearVelocity
+        local lead3 = velocity3 * 0.06
+        if lead3.Magnitude > 3 then
+            lead3 = lead3.Unit * 3
+        end
+        local point3 = uiState.aimPartPoint(targetRoot, camera)
+        local origin3 = camera.CFrame.Position
+        local goal = CFrame.lookAt(origin3, point3 + lead3, Vector3.yAxis)
+        local alpha = 1 - math.exp(-uiState.threeDLerpSpeed * dt)
+        camera.CFrame = camera.CFrame:Lerp(goal, alpha)
         uiState.aimOnTarget = true
-        local speed = uiState.threeDSilentLerpSpeed or 0
-        if speed <= 0 or not camera then
-            uiState.silentPullRot = nil
-            return
-        end
-        if uiState.silentPullTarget ~= targetRoot then
-            uiState.silentPullTarget = targetRoot
-            uiState.silentPullRot = nil
-            uiState.silentPullLast = os.clock()
-        end
-        pcall(function()
-            local now = os.clock()
-            local dt = math.clamp(now - (uiState.silentPullLast or now), 0, 1 / 20)
-            uiState.silentPullLast = now
-            local base = camera.CFrame
-            local pos = base.Position
-            local baseRot = base.Rotation
-            local point = uiState.aimPartPoint(targetRoot, camera)
-            local lead = targetRoot.AssemblyLinearVelocity * uiState.threeDLeadTime()
-            if lead.Magnitude > THREED_MAX_LEAD then
-                lead = lead.Unit * THREED_MAX_LEAD
-            end
-            local aimPoint = point + lead
-            local toAim = aimPoint - pos
-            if toAim.Magnitude < 0.05 then
-                return
-            end
-            local goalRot = CFrame.lookAt(pos, aimPoint, Vector3.yAxis).Rotation
-            local offset = uiState.silentPullRot or CFrame.identity
-            local MAX_PULL = math.rad(20) -- maksymalne odchylenie od twojego celowania
-            if (not targetVisibleNow)
-                or base.LookVector:Dot(toAim.Unit) < 0.25
-            then
-                -- cel niewidoczny / daleko z boku / za plecami: pusc powoli
-                offset = offset:Lerp(
-                    CFrame.identity, math.clamp(dt * 6, 0, 1)
-                )
-            else
-                -- slerp w strone celu (narastajaco, gladko, bez problemow z Eulerami)
-                local effective = baseRot * offset
-                local alpha = 1 - math.exp(-speed * dt)
-                local newEffective = effective:Lerp(goalRot, alpha)
-                offset = baseRot:ToObjectSpace(newEffective)
-                local axis, angle = offset:ToAxisAngle()
-                if angle > MAX_PULL then
-                    offset = CFrame.fromAxisAngle(axis, MAX_PULL)
-                end
-            end
-            uiState.silentPullRot = offset
-            camera.CFrame = CFrame.new(pos) * baseRot * offset
-        end)
         return
     end
     local velocity = targetRoot.AssemblyLinearVelocity
@@ -8047,7 +7929,6 @@ function uiState.aimAtTarget(targetRoot, camera)
     local point, isTorso = uiState.aimPartPoint(targetRoot, camera)
     local aimPoint = point + lead
         - camera.CFrame.RightVector * LOCK_LEFT_OFFSET
-        + camera.CFrame.RightVector * uiState.camSideFor(targetRoot)
     if isTorso then
         aimPoint = aimPoint - Vector3.yAxis * LOCK_DOWN_OFFSET
     end
@@ -8175,7 +8056,6 @@ function uiState.fovStepInner()
 end
 function uiState.fovStep()
     uiState.aimedThisFrame = false
-    uiState.aimOnTarget = false
     uiState.fovStepInner()
     uiState.setCameraInputBlock(uiState.aimedThisFrame)
 end
@@ -11290,7 +11170,7 @@ task.spawn(function()
                 end
             end
         end
-                if simonEnabled and not (uiState.yardBlockCheck and uiState.yardBlockCheck()) and text ~= uiState.lastSimonText then
+                if simonEnabled and not uiState.yardSimonBlock and text ~= uiState.lastSimonText then
             uiState.lastSimonText = text
             if text then
                                                 if text:match("%S") then
@@ -11848,15 +11728,9 @@ do
             hotkeyEnabled = true
             updateHotkey(true)
         end
-        if not uiState.aimBehindWall then
-            uiState.aimBehindWall = true
-            if uiState.aimBehindWallUpdate then
-                uiState.aimBehindWallUpdate(true)
-            end
-        end
-        if not autoClickEnabled then
-            autoClickEnabled = true
-            updateClick(true)
+        if not uiState.threeDClickEnabled then
+            uiState.threeDClickEnabled = true
+            uiState.threeDClickUpdate(true)
         end
         if uiState.hlMasterOn == false and uiState.hlToggleMaster then
             uiState.hlToggleMaster()
@@ -11875,421 +11749,84 @@ do
     end)
 end
 do
-    -- CHANGE SPECTATE POV
-    -- Zamiast usuwac SpectatePovSender, hookuje FireServer na SpectatePovFeed
-    -- i podmienia rotacje kamery (oraz opcjonalnie punkt celowania) na zlerpowana.
-    uiState.povRotSpeed = 12.8  -- im nizej, tym wolniejszy lerp (nie zapisuje sie)
-    uiState.povAimSpeed = 0     -- 0 = aim bez wygladzania (Off)
-    uiState.povTurnSpeed = 260  -- stopnie/s, limit predkosci kamery; 0 = bez limitu
-    uiState.changeSpectatePov = false
-
-    local RESET_GAP = 0.5 -- przerwa miedzy wysylkami > tyle s = start od aktualnej kamery
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-    local povButton, updatePov = createToggle(
-        "Change spectate-pov", 9, false,
+    -- BLOCK SPECTATE POV SENDER
+    -- Wlaczenie usuwa SpectatePovSender, wylaczenie przywraca go z kopii.
+    local blockPovButton, updateBlockPov = createToggle(
+        "Disable spectate-pov", 9, uiState.blockSpectatePov == true,
         uiState.combatGroups.pvp,
-        "Smooths the camera rotation that SpectatePovSender sends to spectators. Use the gear for lerp settings (not saved)."
+        "Removes SpectatePovSender from PlayerScripts and StarterPlayerScripts. Turning it off restores the removed scripts."
     )
+    local savedSenders = {}
+    local StarterPlayer = game:GetService("StarterPlayer")
 
-    local feedRemote
-    local hookInstalled = false
-    local renderConn
-    local smoothCF, smoothAim
-    local lastSend = 0
-
-    local function resolveFeed()
-        if feedRemote and feedRemote.Parent then
-            return feedRemote
+    local function findSenders()
+        local found = {}
+        local roots = {
+            player:FindFirstChild("PlayerScripts"),
+            StarterPlayer:FindFirstChild("StarterPlayerScripts"),
+        }
+        for _, root in ipairs(roots) do
+            local controllers = root and root:FindFirstChild("Controllers")
+            local sender = controllers
+                and controllers:FindFirstChild("SpectatePovSender")
+            if not sender and root then
+                sender = root:FindFirstChild("SpectatePovSender", true)
+            end
+            if sender then
+                found[#found + 1] = sender
+            end
         end
-        local ok, remote = pcall(function()
-            return ReplicatedStorage:WaitForChild("Remotes", 5)
-                :WaitForChild("Game", 5)
-                :WaitForChild("SpectatePovFeed", 5)
-        end)
-        if ok and remote then
-            feedRemote = remote
-        end
-        return feedRemote
+        return found
     end
 
-    local function installHook()
-        if hookInstalled then
-            return true
-        end
-        if type(hookmetamethod) ~= "function"
-            or type(getnamecallmethod) ~= "function"
-            or type(newcclosure) ~= "function" then
-            return false
-        end
-        local feed = resolveFeed()
-        if not feed then
-            return false
-        end
-        local old
-        old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-            if self == feed and uiState.changeSpectatePov
-                and getnamecallmethod() == "FireServer"
-                and not (type(checkcaller) == "function" and checkcaller()) then
-                local args = table.pack(...)
-                local cf = args[1]
-                if typeof(cf) == "CFrame" then
-                    local now = os.clock()
-                    local step = now - lastSend
-                    if step > RESET_GAP then
-                        smoothCF = cf
-                        smoothAim = nil
-                        step = 0.05
-                    end
-                    lastSend = now
-                    if smoothCF then
-                        -- rotacja z lerpa, pozycja prawdziwa
-                        args[1] = CFrame.new(cf.Position) * (smoothCF - smoothCF.Position)
-                    end
-                    local aimSpeed = uiState.povAimSpeed or 0
-                    if aimSpeed > 0 and typeof(args[2]) == "Vector3" then
-                        if not smoothAim then
-                            smoothAim = args[2]
-                        else
-                            local a = 1 - math.exp(-aimSpeed * step)
-                            smoothAim = smoothAim:Lerp(args[2], a)
-                        end
-                        args[2] = smoothAim
-                    end
-                    return old(self, table.unpack(args, 1, args.n))
-                end
-            end
-            return old(self, ...)
-        end))
-        hookInstalled = true
-        return true
-    end
-
-    local function startRender()
-        if renderConn then
-            return
-        end
-        renderConn = RunService.RenderStepped:Connect(function(dt)
-            local cam = workspace.CurrentCamera
-            if not cam then
-                return
-            end
-            local target = cam.CFrame
-            if not smoothCF then
-                smoothCF = target
-                return
-            end
-            local alpha = 1 - math.exp(-(uiState.povRotSpeed or 0.6) * dt)
-            -- limit predkosci katowej: czas dogonienia rosnie wraz z katem obrotu
-            local turn = uiState.povTurnSpeed or 0
-            if turn > 0 then
-                local _, angle = smoothCF:ToObjectSpace(target):ToAxisAngle()
-                angle = math.abs(angle)
-                if angle > 1e-4 then
-                    local capAlpha = math.rad(turn) * dt / angle
-                    if capAlpha < alpha then
-                        alpha = capAlpha
+    local function removeSenders()
+        for _, sender in ipairs(findSenders()) do
+            if sender and sender.Parent then
+                local key = sender:GetFullName()
+                if not savedSenders[key] then
+                    local ok, clone = pcall(function()
+                        return sender:Clone()
+                    end)
+                    if ok and clone then
+                        savedSenders[key] = {
+                            parent = sender.Parent,
+                            clone = clone,
+                        }
                     end
                 end
+                sender:Destroy()
             end
-            smoothCF = smoothCF:Lerp(target, alpha)
-        end)
+        end
     end
 
-    local function stopRender()
-        if renderConn then
-            renderConn:Disconnect()
-            renderConn = nil
-        end
-        smoothCF = nil
-        smoothAim = nil
-    end
-
-    local function refreshSliders() end
-
-    local function setChangePov(state)
-        state = state and true or false
-        if state and not installHook() then
-            uiState.changeSpectatePov = false
-            updatePov(false)
-            refreshSliders()
-            if uiState.notify then
-                uiState.notify("Change spectate-pov: hook unavailable", Color3.fromRGB(255, 120, 120))
-            end
-            return false
-        end
-        uiState.changeSpectatePov = state
-        updatePov(state)
-        if state then
-            smoothCF, smoothAim = nil, nil
-            startRender()
-        else
-            stopRender()
-        end
-        refreshSliders()
-        return state
-    end
-    -- nazwy zostawione dla presetow i unloadu
-    uiState.blockSpectatePovSet = setChangePov
-
-    local function speedText(v)
-        return string.format("%.1f", v)
-    end
-
-    -- ===== ZEBATKA + WYSKAKUJACE OKNO USTAWIEN =====
-    local win
-    do
-        local gearAsset = uiState.gearAsset
-        local WIN_W, GAP = 320, 8
-        local OPEN_INFO = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-        local CLOSE_INFO = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        local GEAR_TWEEN = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-
-        win = Instance.new("CanvasGroup")
-        win.Name = "ChangePovSettingsWindow"
-        win.Size = UDim2.new(0, WIN_W, 0, 0)
-        win.AutomaticSize = Enum.AutomaticSize.Y
-        win.BackgroundColor3 = COLORS.panel
-        win.BorderSizePixel = 0
-        win.GroupTransparency = 1
-        win.Visible = false
-        win.ZIndex = 2
-        win.Parent = gui
-        addCorner(win, 10)
-        addStroke(win, 0.3)
-        local winPad = Instance.new("UIPadding")
-        winPad.PaddingTop = UDim.new(0, 6)
-        winPad.PaddingBottom = UDim.new(0, 6)
-        winPad.PaddingLeft = UDim.new(0, 6)
-        winPad.PaddingRight = UDim.new(0, 6)
-        winPad.Parent = win
-        local winLayout = Instance.new("UIListLayout")
-        winLayout.SortOrder = Enum.SortOrder.LayoutOrder
-        winLayout.Padding = UDim.new(0, 3)
-        winLayout.Parent = win
-        local winScale = Instance.new("UIScale")
-        winScale.Scale = 0.94
-        winScale.Parent = win
-        local title = Instance.new("TextLabel")
-        title.Name = "Title"
-        title.LayoutOrder = 0
-        title.Size = UDim2.new(1, 0, 0, 20)
-        title.BackgroundTransparency = 1
-        title.FontFace = FontKit.Bold
-        title.TextSize = 14
-        title.TextColor3 = COLORS.muted
-        title.TextXAlignment = Enum.TextXAlignment.Left
-        title.Text = "Change spectate-pov settings"
-        title.ZIndex = 4
-        title.Parent = win
-        local titlePad = Instance.new("UIPadding")
-        titlePad.PaddingLeft = UDim.new(0, 4)
-        titlePad.Parent = title
-        onRepaint(function()
-            win.BackgroundColor3 = COLORS.panel
-            title.TextColor3 = COLORS.muted
-        end)
-
-        -- zebatka w rzedzie togglea (po lewej od przelacznika)
-        local povLabel = povButton:FindFirstChildOfClass("TextLabel")
-        if povLabel then
-            povLabel.Size = UDim2.new(1, -92, 1, 0)
-        end
-        local gear = Instance.new("TextButton")
-        gear.Name = "ChangePovSettingsButton"
-        gear.AnchorPoint = Vector2.new(1, 0.5)
-        gear.Position = UDim2.new(1, -50, 0.5, 0)
-        gear.Size = UDim2.fromOffset(24, 24)
-        gear.BackgroundColor3 = COLORS.panel
-        gear.BorderSizePixel = 0
-        gear.AutoButtonColor = false
-        gear.Text = ""
-        gear.ZIndex = 6
-        gear.Parent = povButton
-        addCorner(gear, 6)
-        addPressEffect(gear)
-        uiState.attachTooltip(gear, "Change spectate-pov settings: lerp, aim lerp, turn speed.")
-        local icon
-        local fallback = {}
-        if gearAsset then
-            icon = Instance.new("ImageLabel")
-            icon.BackgroundTransparency = 1
-            icon.Image = gearAsset
-            icon.ScaleType = Enum.ScaleType.Fit
-        else
-            icon = Instance.new("Frame")
-            icon.BackgroundTransparency = 1
-            local ring = Instance.new("Frame")
-            ring.AnchorPoint = Vector2.new(0.5, 0.5)
-            ring.Position = UDim2.fromScale(0.5, 0.5)
-            ring.Size = UDim2.fromOffset(12, 12)
-            ring.BackgroundTransparency = 1
-            ring.BorderSizePixel = 0
-            ring.ZIndex = 6
-            ring.Parent = icon
-            addCorner(ring, 6, true)
-            local ringStroke = Instance.new("UIStroke")
-            ringStroke.Thickness = 3
-            ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-            ringStroke.Parent = ring
-            table.insert(fallback, ringStroke)
-            for i = 0, 3 do
-                local tooth = Instance.new("Frame")
-                tooth.AnchorPoint = Vector2.new(0.5, 0.5)
-                tooth.Position = UDim2.fromScale(0.5, 0.5)
-                tooth.Size = UDim2.fromOffset(18, 3)
-                tooth.Rotation = i * 45
-                tooth.BorderSizePixel = 0
-                tooth.ZIndex = 6
-                tooth.Parent = icon
-                table.insert(fallback, tooth)
-            end
-        end
-        icon.AnchorPoint = Vector2.new(0.5, 0.5)
-        icon.Position = UDim2.fromScale(0.5, 0.5)
-        icon.Size = UDim2.fromOffset(18, 18)
-        icon.ZIndex = 6
-        icon.Active = false
-        icon.Parent = gear
-
-        local winOpen = false
-        local function paintGear(color)
-            if gearAsset then
-                TweenService:Create(icon, TWEEN_FAST, { ImageColor3 = color }):Play()
-                return
-            end
-            for _, part in ipairs(fallback) do
-                if part:IsA("UIStroke") then
-                    part.Color = color
-                else
-                    part.BackgroundColor3 = color
-                end
-            end
-        end
-        gear.MouseEnter:Connect(function()
-            paintGear(COLORS.text)
-        end)
-        gear.MouseLeave:Connect(function()
-            paintGear(winOpen and COLORS.text or COLORS.muted)
-        end)
-        onRepaint(function()
-            gear.BackgroundColor3 = COLORS.panel
-            local color = winOpen and COLORS.text or COLORS.muted
-            if gearAsset then
-                icon.ImageColor3 = color
-            else
-                for _, part in ipairs(fallback) do
-                    if part:IsA("UIStroke") then
-                        part.Color = color
-                    else
-                        part.BackgroundColor3 = color
-                    end
-                end
-            end
-        end)
-        paintGear(COLORS.muted)
-
-        local function place()
-            if not win.Visible then
-                return
-            end
-            local fPos, fSize = frame.AbsolutePosition, frame.AbsoluteSize
-            local view = gui.AbsoluteSize
-            local onRight = fPos.X + fSize.X + GAP + WIN_W <= view.X
-            win.AnchorPoint = Vector2.new(onRight and 0 or 1, 0)
-            local x = onRight and (fPos.X + fSize.X + GAP) or (fPos.X - GAP)
-            local y = math.clamp(fPos.Y, 0, math.max(0, view.Y - win.AbsoluteSize.Y))
-            win.Position = UDim2.fromOffset(x, y)
-        end
-        frame:GetPropertyChangedSignal("AbsolutePosition"):Connect(place)
-        frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
-        win:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
-
-        local run = 0
-        local function setOpen(state)
-            if state == winOpen then
-                return
-            end
-            winOpen = state
-            run = run + 1
-            local this = run
-            if state then
-                win.Visible = true
-                place()
-                TweenService:Create(win, OPEN_INFO, { GroupTransparency = 0 }):Play()
-                TweenService:Create(winScale, OPEN_INFO, { Scale = 1 }):Play()
-            elseif win.Visible then
-                local tween = TweenService:Create(win, CLOSE_INFO, { GroupTransparency = 1 })
-                TweenService:Create(winScale, CLOSE_INFO, { Scale = 0.94 }):Play()
-                tween.Completed:Connect(function()
-                    if run == this then
-                        win.Visible = false
-                    end
+    local function restoreSenders()
+        for _, data in pairs(savedSenders) do
+            local parent = data.parent
+            if parent and parent.Parent and data.clone then
+                pcall(function()
+                    data.clone.Parent = parent
                 end)
-                tween:Play()
             end
-            paintGear(state and COLORS.text or COLORS.muted)
-            TweenService:Create(icon, GEAR_TWEEN, { Rotation = state and 90 or 0 }):Play()
         end
-        gear.Activated:Connect(function()
-            uiState.playUiSound("click")
-            setOpen(not winOpen)
-        end)
-        uiState.closeChangePovWindow = function()
-            setOpen(false)
-        end
-        frame:GetPropertyChangedSignal("Visible"):Connect(function()
-            if not frame.Visible then
-                setOpen(false)
-            end
-        end)
-        uiState.combatGroups.pvp:GetPropertyChangedSignal("Visible"):Connect(function()
-            if not uiState.combatGroups.pvp.Visible then
-                setOpen(false)
-            end
-        end)
+        table.clear(savedSenders)
     end
 
-    if uiState.makeSlider then
-        uiState.makeSlider(1, "POV lerp", 0.1, 20, 0.1,
-            function() return uiState.povRotSpeed end,
-            function(v) uiState.povRotSpeed = v end,
-            speedText,
-            function() end,
-            "Camera rotation lerp speed. Lower = slower, heavier lag behind your real camera (1.0 is about 1 s, 0.5 about 2 s).",
-            win)
-        uiState.makeSlider(2, "POV aim lerp", 0, 20, 0.1,
-            function() return uiState.povAimSpeed end,
-            function(v) uiState.povAimSpeed = v end,
-            function(v)
-                if v <= 0 then
-                    return "Off"
-                end
-                return speedText(v)
-            end,
-            function() end,
-            "Lerp speed of the aim point sent to spectators. Off = aim is sent unsmoothed.",
-            win)
-        uiState.makeSlider(3, "POV turn speed", 0, 720, 10,
-            function() return uiState.povTurnSpeed end,
-            function(v) uiState.povTurnSpeed = v end,
-            function(v)
-                if v <= 0 then
-                    return "Off"
-                end
-                return string.format("%d", math.floor(v + 0.5))
-            end,
-            function() end,
-            "Max camera turn speed sent to spectators, in degrees per second. The bigger the camera rotation, the longer the lerp takes (180 deg at 90 = 2 s). Off = no limit.",
-            win)
+    local function setBlockSpectatePov(state)
+        uiState.blockSpectatePov = state and true or false
+        updateBlockPov(uiState.blockSpectatePov)
+        if uiState.blockSpectatePov then
+            removeSenders()
+        else
+            restoreSenders()
+        end
+        return uiState.blockSpectatePov
     end
-    refreshSliders()
+    uiState.blockSpectatePovSet = setBlockSpectatePov
 
-    -- potwierdzenie przy wylaczaniu
     local confirmModal
     do
         local modal = Instance.new("Frame")
-        modal.Name = "ChangePovConfirm"
+        modal.Name = "BlockSpectatePovConfirm"
         modal.Size = UDim2.fromScale(1, 1)
         modal.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
         modal.BackgroundTransparency = 0.55
@@ -12333,7 +11870,7 @@ do
         subtitle.TextXAlignment = Enum.TextXAlignment.Left
         subtitle.TextYAlignment = Enum.TextYAlignment.Top
         subtitle.TextWrapped = true
-        subtitle.Text = "Turn this off only if you know what it does."
+        subtitle.Text = "disable this only if you know what it does."
         subtitle.ZIndex = 62
         subtitle.Parent = dialog
         local cancelButton = Instance.new("TextButton")
@@ -12383,33 +11920,45 @@ do
         end)
         disableButton.Activated:Connect(function()
             modal.Visible = false
-            local on = setChangePov(false)
-            notifyToggle("Change spectate-pov on", "Change spectate-pov off", on)
+            setBlockSpectatePov(false)
+            saveBlacklist()
+            notifyToggle("Disable spectate-pov on", "Disable spectate-pov off", false)
         end)
         confirmModal = modal
     end
 
-    povButton.Activated:Connect(function()
-        if uiState.changeSpectatePov then
+    blockPovButton.Activated:Connect(function()
+        if uiState.blockSpectatePov then
             confirmModal.Visible = true
             return
         end
-        local on = setChangePov(true)
-        notifyToggle("Change spectate-pov on", "Change spectate-pov off", on)
+        local on = setBlockSpectatePov(true)
+        saveBlacklist()
+        notifyToggle("Disable spectate-pov on", "Disable spectate-pov off", on)
     end)
 
     function uiState.blockSpectatePovUnload()
-        confirmModal.Visible = false
-        setChangePov(false)
-        if uiState.closeChangePovWindow then
-            uiState.closeChangePovWindow()
-        end
+        uiState.blockSpectatePov = false
+        updateBlockPov(false)
+        restoreSenders()
     end
 
-    -- domyslnie wlaczone (nie zapisuje sie); w tle, bo szukanie remote'a moze chwile potrwac
-    task.spawn(function()
-        setChangePov(true)
-    end)
+    if uiState.blockSpectatePov then
+        -- Kontroler moze pojawic sie chwile po wstrzyknieciu skryptu,
+        -- dlatego na starcie ponawiamy probe przez kilka sekund.
+        local attempts = 0
+        local function tryRemove()
+            if uiState.blockSpectatePov ~= true then
+                return
+            end
+            removeSenders()
+            attempts += 1
+            if attempts < 10 then
+                task.delay(0.5, tryRemove)
+            end
+        end
+        tryRemove()
+    end
 end
 uiState.hlBlacklistButton.Activated:Connect(function()
     uiState.highlightBlacklist = not uiState.highlightBlacklist
@@ -12455,9 +12004,7 @@ if uiState.threeDClickButton then
     uiState.threeDClickButton.Activated:Connect(function()
         uiState.threeDClickEnabled = not uiState.threeDClickEnabled
         uiState.threeDClickUpdate(uiState.threeDClickEnabled)
-        uiState.silentPullTarget = nil
-        uiState.silentPullRot = nil
-        notifyToggle("Silent enabled (light camera pull)", "Silent disabled", uiState.threeDClickEnabled)
+        notifyToggle("Silent enabled (smooth aim)", "Silent disabled", uiState.threeDClickEnabled)
     end)
 end
 inventoryButton.Activated:Connect(function()
@@ -14093,7 +13640,7 @@ do
         fov = 120, hearts = false, lines = false,
         spawnModel = false, rank = false, wins = false, device = false, age = false, cell = false,
         aimBehindWall = false,
-        aimPart = "Upper", aimDelay = 0,
+        aimPart = "Legs", aimDelay = 0,
     }
     applyPreset = function(state)
         hotkeyEnabled = state.aim
@@ -14170,6 +13717,9 @@ do
         ladderFlickSetEnabled(state.ladder)
         if uiState.ladderUpdate then
             uiState.ladderUpdate(state.ladder)
+        end
+        if uiState.blockSpectatePovSet then
+            uiState.blockSpectatePovSet(state.blockSpectatePov)
         end
         uiState.spawnModelSet(state.spawnModel)
         autoSplitSecondEnabled = state.split
@@ -14686,9 +14236,6 @@ local function hasShootTool()
 end
 local THREED_DIR_SCALE = 500
 local THREED_SEND_HIT_PART = true
-local THREED_FIRE_COOLDOWN = 0.1 -- ~10 strzalow/s; spam co klatke gubil strzaly
-local threeDLastFire = 0
-local threeDLastFireTarget = nil
 local function findThreeDEvent(character)
     local tool = character and character:FindFirstChild("Pistol")
     if not (tool and tool:IsA("Tool")) then
@@ -14700,31 +14247,7 @@ local function findThreeDEvent(character)
     end
     return nil
 end
-local function equipPistolIfNeeded(character)
-    if not character then
-        return false
-    end
-    for _, item in ipairs(character:GetChildren()) do
-        if item:IsA("Tool") and item.Name:lower() == "pistol" then
-            return false
-        end
-    end
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    local backpack = player:FindFirstChildOfClass("Backpack")
-    if not (humanoid and backpack) then
-        return false
-    end
-    for _, item in ipairs(backpack:GetChildren()) do
-        if item:IsA("Tool") and item.Name:lower() == "pistol" then
-            pcall(function()
-                humanoid:EquipTool(item)
-            end)
-            return true
-        end
-    end
-    return false
-end
-local function threeDHitPart(targetRoot, camera)
+local function threeDHitPart(targetRoot)
     local character = targetRoot.Parent
     local mode = uiState.aimPart
     if character then
@@ -14733,196 +14256,37 @@ local function threeDHitPart(targetRoot, camera)
             if head and head:IsA("BasePart") then
                 return head
             end
-        elseif mode == "Upper" then
-            local part = character:FindFirstChild("UpperTorso")
-                or character:FindFirstChild("Torso")
-            if part and part:IsA("BasePart") then
-                return part
-            end
         elseif mode == "Legs" then
-            -- same single leg that aimPartPoint aims at (nearest to camera)
-            local bestPart, bestScore
-            local camPos = camera and camera.CFrame.Position
             for _, name in ipairs(uiState.aimLegParts) do
                 local part = character:FindFirstChild(name)
                 if part and part:IsA("BasePart") then
-                    local score = camPos and (part.Position - camPos).Magnitude or 0
-                    if bestScore == nil or score < bestScore then
-                        bestPart, bestScore = part, score
-                    end
+                    return part
                 end
-            end
-            if bestPart then
-                return bestPart
             end
         end
     end
     return targetRoot
 end
--- Buduje argumenty FireRequest (origin, direction, czas, hitPart, hitPosition)
--- dla silenta. Sam nic nie wysyla.
-local function buildThreeDShot(camera, targetRoot)
+local function fireThreeD(event, camera, targetRoot)
     local point = uiState.aimPartPoint(targetRoot, camera)
     local velocity = targetRoot.AssemblyLinearVelocity
-    local lead = velocity * uiState.threeDLeadTime()
-    if lead.Magnitude > THREED_MAX_LEAD then
-        lead = lead.Unit * THREED_MAX_LEAD
+    local lead = velocity * 0.06
+    if lead.Magnitude > 3 then
+        lead = lead.Unit * 3
     end
-    -- Strzal wychodzi z glowy postaci, a nie z kamery. W trzeciej osobie
-    -- kamera jest kilkanascie studow za graczem (czesto za sciana), wiec
-    -- serwerowy raycast z origin kamery nie trafial / byl odrzucany.
-    local originPart = player.Character
-        and (player.Character:FindFirstChild("Head")
-            or player.Character:FindFirstChild("HumanoidRootPart"))
-    local origin = originPart and originPart.Position or camera.CFrame.Position
     local hitPosition = point + lead
-    -- never the exact center: always a bit to the left or right of the aim point
-    local toTarget = hitPosition - origin
-    local side = toTarget:Cross(Vector3.yAxis)
-    if side.Magnitude < 1e-3 then
-        side = camera.CFrame.RightVector
-    end
-    side = side.Unit
-    hitPosition = hitPosition + side * uiState.randomSide()
+    local origin = camera.CFrame.Position
     local direction = (hitPosition - origin).Unit * THREED_DIR_SCALE
-    return origin,
-        direction,
-        workspace:GetServerTimeNow(),
-        THREED_SEND_HIT_PART and threeDHitPart(targetRoot, camera) or nil,
-        hitPosition
-end
--- Wybor celu dla hooka: gracz w kole FOV (najblizszy srodka ekranu), z tymi
--- samymi filtrami co lock. Dziala tez bez aktywnego locka.
-local function threeDPickTarget(camera)
-    local character = player.Character
-    if not character then
-        return nil
-    end
-    -- aktywny lock ma pierwszenstwo (spojnosc z kamera)
-    if lockActive and lockedTarget and lockedTarget.Parent and lockedHumanoid
-        and lockedHumanoid.Health > 0 and not hasIgnoredHealth(lockedHumanoid)
-        and (targetVisibleNow or uiState.aimBehindWall) then
-        return lockedTarget
-    end
-    local viewport = camera.ViewportSize
-    local centerX, centerY = viewport.X / 2, viewport.Y / 2
-    local radius = uiState.fovRadius
-    local hasSelected = selectedPlayer ~= nil
-    local visRoot, visDist = nil, math.huge
-    local hidRoot, hidDist = nil, math.huge
-    for _, otherPlayer in ipairs(uiState.fovPlayers) do
-        if hasSelected and otherPlayer ~= selectedPlayer then
-            continue
-        end
-        local otherCharacter = otherPlayer.Character
-        local root = otherCharacter
-            and otherCharacter:FindFirstChild("HumanoidRootPart")
-        if root then
-            local screenPoint, onScreen = camera:WorldToViewportPoint(root.Position)
-            local dist = math.huge
-            if onScreen then
-                local dx = screenPoint.X - centerX
-                local dy = screenPoint.Y - centerY
-                dist = math.sqrt(dx * dx + dy * dy)
-            end
-            local canPick = hasSelected or (onScreen and dist <= radius)
-            if canPick and (hasSelected or dist < math.max(visDist, hidDist)) then
-                local humanoid = otherCharacter:FindFirstChildOfClass("Humanoid")
-                if humanoid and humanoid.Health > 0
-                    and not hasIgnoredHealth(humanoid)
-                    and not isBlacklisted(otherPlayer)
-                    and not hasForceField(otherCharacter)
-                then
-                    if canSeeTarget(otherCharacter, character, root) then
-                        if hasSelected or dist < visDist then
-                            visRoot, visDist = root, dist
-                        end
-                    elseif hasSelected or dist < hidDist then
-                        hidRoot, hidDist = root, dist
-                    end
-                end
-            end
-        end
-    end
-    if visRoot then
-        return visRoot
-    end
-    if hidRoot and (hasSelected or uiState.aimBehindWall) then
-        return hidRoot
-    end
-    return nil
-end
--- Hook na FireServer pistoletu: gdy gra sama wysyla FireRequest, podmieniamy
--- argumenty na te z silenta (tak samo jak hook SpectatePovFeed).
-local function installThreeDHook()
-    if uiState.threeDHooked then
-        return true
-    end
-    if uiState.threeDHookFailed then
-        return false
-    end
-    if type(hookmetamethod) ~= "function"
-        or type(getnamecallmethod) ~= "function"
-        or type(newcclosure) ~= "function" then
-        uiState.threeDHookFailed = true
-        return false
-    end
-    local old
-    old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if uiState.threeDClickEnabled and getnamecallmethod() == "FireServer"
-            and not (type(checkcaller) == "function" and checkcaller()) then
-            local ok, shot = pcall(function()
-                if self.Name ~= "FireRequest" then
-                    return nil
-                end
-                local tool = self.Parent
-                local character = player.Character
-                if not (tool and character and tool.Name == "Pistol"
-                    and tool.Parent == character) then
-                    return nil
-                end
-                local camera = workspace.CurrentCamera
-                if not camera then
-                    return nil
-                end
-                local targetRoot = threeDPickTarget(camera)
-                if not targetRoot then
-                    return nil
-                end
-                return table.pack(buildThreeDShot(camera, targetRoot))
-            end)
-            if ok and shot then
-                return old(self, table.unpack(shot, 1, shot.n))
-            end
-        end
-        return old(self, ...)
-    end))
-    uiState.threeDHooked = true
-    return true
-end
-local function fireThreeD(event, camera, targetRoot)
-    local now = os.clock()
-    if threeDLastFireTarget == targetRoot
-        and now - threeDLastFire < THREED_FIRE_COOLDOWN
-    then
-        return
-    end
-    threeDLastFire = now
-    threeDLastFireTarget = targetRoot
-    if installThreeDHook() then
-        -- nie wolamy FireRequest sami: klikamy, pistolet wysyla go sam,
-        -- a hook podmienia argumenty
-        local viewport = camera.ViewportSize
-        sendPress(viewport.X / 2, viewport.Y / 2, true)
-        sendPress(viewport.X / 2, viewport.Y / 2, false)
-        return
-    end
-    -- fallback gdy executor nie ma hookmetamethod: stary sposob (bezposredni FireServer)
     pcall(function()
-        event:FireServer(buildThreeDShot(camera, targetRoot))
+        event:FireServer(
+            origin,
+            direction,
+            workspace:GetServerTimeNow(),
+            THREED_SEND_HIT_PART and threeDHitPart(targetRoot) or nil,
+            hitPosition
+        )
     end)
 end
-local equipRetryAt = 0
 local function autoClick()
     local character = player.Character
     local humanoid = lockedHumanoid
@@ -14942,18 +14306,8 @@ local function autoClick()
         local threeDEvent = threeD and findThreeDEvent(character) or nil
     if threeD then
         if not threeDEvent then
-            -- pistol lezy w plecaku? Zaloz go, zeby Silent mial z czego strzelac.
-            local nowT = os.clock()
-            if nowT - equipRetryAt > 0.5 then
-                equipRetryAt = nowT
-                if equipPistolIfNeeded(character) then
-                    threeDEvent = findThreeDEvent(character)
-                end
-            end
-            if not threeDEvent then
-                uiState.aimShootSince = nil
-                return
-            end
+            uiState.aimShootSince = nil
+            return
         end
     elseif not hasShootTool() then
         uiState.aimShootSince = nil
@@ -15679,1107 +15033,9 @@ do
     local charConn = nil
     local lastAt = -10
     local token = 0
-    -- Custom Emote Wheel UI (zamiennik wheela z gry; w razie bledu spada do oryginalnego)
-    local EmoteWheelUI = (function()
-        -- EmoteWheelUI v2: custom replacement for ReplicatedStorage.EmoteWheel.Wheel
-        -- API identical to the game's module: IsOpen(), Show(callback), Hide()
-        -- callback(id): id = emoteId, "" = stop, nil = closed without choosing
-        --
-        -- Usage: local wheel = EmoteWheelUI.new({ colors = function() return COLORS end })
-        --   colors: returns a table with panel / row / rowHover / accent / text / muted (script theme)
-
-        local Players = game:GetService("Players")
-        local UserInputService = game:GetService("UserInputService")
-        local ContextActionService = game:GetService("ContextActionService")
-        local RunService = game:GetService("RunService")
-        local TweenService = game:GetService("TweenService")
-        local ReplicatedStorage = game:GetService("ReplicatedStorage")
-        local HttpService = game:GetService("HttpService")
-
-        local M = {}
-
-        local PER_PAGE = 8
-        local FAV_SLOTS = 3
-        local FAV_FILE = "atropine_emote_favorites.json"
-        local DANGER = Color3.fromRGB(235, 90, 105)
-
-        local TI = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        local TI_OPEN = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-        local TI_CLOSE = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-
-        local NUM_KEYS = {
-            [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4,
-            [Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6, [Enum.KeyCode.Seven] = 7, [Enum.KeyCode.Eight] = 8,
-            [Enum.KeyCode.KeypadOne] = 1, [Enum.KeyCode.KeypadTwo] = 2, [Enum.KeyCode.KeypadThree] = 3,
-            [Enum.KeyCode.KeypadFour] = 4, [Enum.KeyCode.KeypadFive] = 5, [Enum.KeyCode.KeypadSix] = 6,
-            [Enum.KeyCode.KeypadSeven] = 7, [Enum.KeyCode.KeypadEight] = 8,
-        }
-
-        local function tween(obj, props, info)
-            TweenService:Create(obj, info or TI, props):Play()
-        end
-
-        local function make(class, props, children)
-            local obj = Instance.new(class)
-            local parent = nil
-            for k, v in pairs(props) do
-                if k == "Parent" then
-                    parent = v
-                else
-                    obj[k] = v
-                end
-            end
-            for _, child in ipairs(children or {}) do
-                child.Parent = obj
-            end
-            if parent then
-                obj.Parent = parent
-            end
-            return obj
-        end
-
-        local function round(parent, radius)
-            return make("UICorner", { CornerRadius = radius or UDim.new(1, 0), Parent = parent })
-        end
-
-        local function usingPad()
-            if UserInputService:GetLastInputType() == Enum.UserInputType.Gamepad1 then
-                return true
-            end
-            return UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled
-        end
-
-        function M.new(opts)
-            opts = opts or {}
-
-            local LocalPlayer = Players.LocalPlayer
-            local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-            local wheelFolder = ReplicatedStorage:FindFirstChild("EmoteWheel")
-            local Rig = wheelFolder and wheelFolder:FindFirstChild("Rig")
-            local Config = require(ReplicatedStorage:WaitForChild("CustomizationConfig"))
-            local GetState = ReplicatedStorage:WaitForChild("Customization"):WaitForChild("GetState")
-
-            local self = {}
-
-            -- gui refs
-            local gui, backdrop, root, scaleObj, disc, hub
-            local viewport, worldModel, nameLabel, subLabel
-            local pagerLabel, prevBtn, nextBtn, hintLabel
-            local favPanel, favTitle
-            local favButtons = {}
-            local themed = {} -- { inst, prop, key }
-
-            -- state
-            local emotes, byId = {}, {}
-            local builtAt = -1000
-            local page, pages = 1, 1
-            local slots = {}
-            local hovered = nil
-            local favHover = nil
-            local isOpen, busy = false, false
-            local callback = nil
-            local renderConn, wheelConn = nil, nil
-            local padVec = nil
-            local hintToken = 0
-
-            -- preview
-            local previewToken = 0
-            local previewRig, previewCam, previewTrack, previewId = nil, nil, nil, nil
-
-            ---------------------------------------------------------------- theme
-            local function theme()
-                local c = nil
-                if opts.colors then
-                    local ok, r = pcall(opts.colors)
-                    if ok and type(r) == "table" then
-                        c = r
-                    end
-                end
-                c = c or {}
-                return {
-                    panel = c.panel or Color3.fromRGB(18, 16, 26),
-                    row = c.row or Color3.fromRGB(30, 27, 42),
-                    rowHover = c.rowHover or Color3.fromRGB(43, 38, 60),
-                    accent = c.accent or Color3.fromRGB(160, 110, 255),
-                    text = c.text or Color3.fromRGB(241, 237, 251),
-                    muted = c.muted or Color3.fromRGB(144, 135, 172),
-                }
-            end
-
-            local function reg(inst, prop, key)
-                table.insert(themed, { inst, prop, key })
-                local t = theme()
-                inst[prop] = t[key]
-            end
-
-            local function applyTheme()
-                local t = theme()
-                for _, e in ipairs(themed) do
-                    if e[1] and e[1].Parent then
-                        e[1][e[2]] = t[e[3]]
-                    end
-                end
-            end
-
-            ---------------------------------------------------------------- favorites (saved to a file)
-            local favs = {} -- [1..3] = emoteId
-
-            local function loadFavs()
-                if type(isfile) ~= "function" or type(readfile) ~= "function" then
-                    return
-                end
-                pcall(function()
-                    if isfile(FAV_FILE) then
-                        local data = HttpService:JSONDecode(readfile(FAV_FILE))
-                        if type(data) == "table" then
-                            for k, v in pairs(data) do
-                                local i = tonumber(k)
-                                if i and i >= 1 and i <= FAV_SLOTS then
-                                    favs[i] = v
-                                end
-                            end
-                        end
-                    end
-                end)
-            end
-
-            local function saveFavs()
-                if type(writefile) ~= "function" then
-                    return
-                end
-                pcall(function()
-                    local data = {}
-                    for i = 1, FAV_SLOTS do
-                        if favs[i] ~= nil then
-                            data[tostring(i)] = favs[i]
-                        end
-                    end
-                    writefile(FAV_FILE, HttpService:JSONEncode(data))
-                end)
-            end
-
-            local function favIndexOf(id)
-                for i = 1, FAV_SLOTS do
-                    if favs[i] ~= nil and favs[i] == id then
-                        return i
-                    end
-                end
-                return nil
-            end
-
-            loadFavs()
-
-            ---------------------------------------------------------------- data
-            local function loadEmotes()
-                local owned, wheelCfg = {}, nil
-                pcall(function()
-                    local state = GetState:InvokeServer()
-                    if type(state) == "table" then
-                        if type(state.owned) == "table" then
-                            owned = state.owned
-                        end
-                        if type(state.wheel) == "table" then
-                            wheelCfg = state.wheel
-                        end
-                    end
-                end)
-
-                local available = {}
-                byId = {}
-                for _, e in ipairs(Config.Emotes or {}) do
-                    local free = (e.price or 0) <= 0 and not e.vipOnly and not e.personal
-                    if free or owned[e.id] == true then
-                        table.insert(available, e)
-                        byId[e.id] = e
-                    end
-                end
-
-                local list = {}
-                if wheelCfg and #wheelCfg > 0 then
-                    for _, id in ipairs(wheelCfg) do
-                        if byId[id] and #list < 100 then
-                            table.insert(list, byId[id])
-                        end
-                    end
-                end
-                if #list == 0 then
-                    list = available
-                end
-
-                emotes = list
-                builtAt = os.clock()
-                pages = math.max(1, math.ceil(#emotes / PER_PAGE))
-                page = math.clamp(page, 1, pages)
-            end
-
-            ---------------------------------------------------------------- preview
-            local function clearPreview()
-                previewToken += 1
-                if previewTrack then
-                    pcall(function() previewTrack:Stop(0) end)
-                    previewTrack = nil
-                end
-                if previewRig then
-                    previewRig:Destroy()
-                    previewRig = nil
-                end
-                if previewCam then
-                    previewCam:Destroy()
-                    previewCam = nil
-                end
-                previewId = nil
-                if viewport then
-                    viewport.Visible = false
-                    viewport.CurrentCamera = nil
-                end
-            end
-
-            local function setPreview(emote)
-                if not emote then
-                    clearPreview()
-                    return
-                end
-                if previewId == emote.id then
-                    return
-                end
-                clearPreview()
-                previewId = emote.id
-
-                local animId = emote.data and emote.data.animId
-                if not (Rig and worldModel and type(animId) == "string" and animId ~= "") then
-                    return
-                end
-
-                local token = previewToken
-                task.delay(0.06, function()
-                    if token ~= previewToken or not isOpen then
-                        return
-                    end
-                    local rig = Rig:Clone()
-                    rig.Parent = worldModel
-
-                    local cam = Instance.new("Camera")
-                    cam.Parent = worldModel
-                    local pivot = rig:GetPivot()
-                    local camPos = (pivot * CFrame.new(0, 0, -100)).Position
-                    cam.CFrame = CFrame.new(camPos, pivot.Position)
-                    cam.FieldOfView = 4
-                    viewport.CurrentCamera = cam
-
-                    previewRig, previewCam = rig, cam
-
-                    local hum = rig:FindFirstChildOfClass("Humanoid")
-                    local animator = hum and hum:FindFirstChildOfClass("Animator")
-                    if animator then
-                        local anim = Instance.new("Animation")
-                        anim.AnimationId = animId
-                        local ok, track = pcall(function()
-                            return animator:LoadAnimation(anim)
-                        end)
-                        if ok and track then
-                            track.Looped = true
-                            track:Play()
-                            previewTrack = track
-                            track.Stopped:Connect(function()
-                                if token ~= previewToken or not isOpen then
-                                    return
-                                end
-                                task.wait(0.4)
-                                if token == previewToken and isOpen then
-                                    pcall(function() track:Play() end)
-                                end
-                            end)
-                        end
-                    end
-                    viewport.Visible = true
-                end)
-            end
-
-            ---------------------------------------------------------------- hub / hover
-            local function resetHub()
-                local t = theme()
-                nameLabel.Text = #emotes == 0 and "No emotes" or "EMOTES"
-                nameLabel.Position = UDim2.fromScale(0.5, 0.45)
-                subLabel.Position = UDim2.fromScale(0.5, 0.6)
-                subLabel.Text = #emotes == 0 and "" or "hover an emote"
-                tween(hub, { BackgroundColor3 = t.panel })
-            end
-
-            local function showInHub(emote, sub)
-                local t = theme()
-                nameLabel.Text = tostring(emote.name or emote.id)
-                nameLabel.Position = UDim2.fromScale(0.5, 0.74)
-                subLabel.Position = UDim2.fromScale(0.5, 0.91)
-                subLabel.Text = sub
-                tween(hub, { BackgroundColor3 = t.accent:Lerp(t.panel, 0.82) })
-                setPreview(emote)
-            end
-
-            local function refreshFavUI()
-                local t = theme()
-                for i = 1, FAV_SLOTS do
-                    local b = favButtons[i]
-                    local emote = favs[i] ~= nil and byId[favs[i]] or nil
-                    b.emote = emote
-                    if emote then
-                        b.label.Text = tostring(emote.name or emote.id)
-                        b.label.TextColor3 = t.text
-                    else
-                        b.label.Text = "Empty"
-                        b.label.TextColor3 = t.muted
-                    end
-                end
-                for _, s in ipairs(slots) do
-                    s.star.Visible = favIndexOf(s.emote.id) ~= nil
-                end
-            end
-
-            local function setHover(i)
-                if hovered == i then
-                    return
-                end
-                local t = theme()
-
-                local old = slots[hovered]
-                if old then
-                    tween(old.frame, {
-                        Size = UDim2.fromScale(old.scale, old.scale),
-                        BackgroundColor3 = t.row,
-                    })
-                end
-
-                hovered = i
-                local new = slots[i]
-                if new then
-                    tween(new.frame, {
-                        Size = UDim2.fromScale(new.scale * 1.12, new.scale * 1.12),
-                        BackgroundColor3 = t.accent:Lerp(t.row, 0.45),
-                    })
-                    local isFav = favIndexOf(new.emote.id) ~= nil
-                    showInHub(new.emote, ("%d / %d   %s"):format(i, #slots, isFav and "★ favorite" or ""))
-                elseif favHover then
-                    showInHub(favHover, "★ favorite")
-                else
-                    resetHub()
-                    setPreview(nil)
-                end
-            end
-
-            local function clearSlots()
-                for _, s in ipairs(slots) do
-                    s.frame:Destroy()
-                end
-                slots = {}
-                hovered = nil
-            end
-
-            local function updateHint()
-                if usingPad() then
-                    hintLabel.Text = "RIGHT STICK pick    A play    B close    LB/RB pages"
-                else
-                    hintLabel.Text = "1–8 pick  ·  ←/→ or scroll: pages  ·  right-click: favorite"
-                end
-            end
-
-            local function flashHint(text)
-                hintToken += 1
-                local token = hintToken
-                hintLabel.Text = text
-                task.delay(2.2, function()
-                    if token == hintToken and hintLabel and hintLabel.Parent then
-                        updateHint()
-                    end
-                end)
-            end
-
-            local function updatePager()
-                pagerLabel.Text = ("%d / %d"):format(page, pages)
-                local multi = pages > 1
-                prevBtn.Visible = multi
-                nextBtn.Visible = multi
-                pagerLabel.Visible = multi
-                updateHint()
-            end
-
-            local function buildPage(animate)
-                clearSlots()
-                clearPreview()
-                local t = theme()
-
-                local first = (page - 1) * PER_PAGE + 1
-                local last = math.min(page * PER_PAGE, #emotes)
-                local n = math.max(last - first + 1, 0)
-                local cs = math.clamp(1.5 / math.max(n, 6), 0.12, 0.19)
-
-                for i = 1, n do
-                    local e = emotes[first + i - 1]
-                    local deg = 360 / n * (i - 1)
-                    local rad = math.rad(deg)
-                    local pos = UDim2.fromScale(0.5 + math.sin(rad) * 0.37, 0.5 - math.cos(rad) * 0.37)
-                    local startScale = animate and cs * 0.8 or cs
-
-                    local frame = make("Frame", {
-                        Name = tostring(e.id),
-                        AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = pos,
-                        Size = UDim2.fromScale(startScale, startScale),
-                        BackgroundColor3 = t.row,
-                        BorderSizePixel = 0,
-                        ZIndex = 3,
-                        Parent = root,
-                    })
-                    round(frame)
-
-                    make("TextLabel", {
-                        BackgroundTransparency = 1,
-                        AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.fromScale(0.5, 0.17),
-                        Size = UDim2.fromScale(0.3, 0.17),
-                        Font = Enum.Font.GothamBold,
-                        TextScaled = true,
-                        TextColor3 = t.muted,
-                        Text = tostring(i),
-                        ZIndex = 4,
-                        Parent = frame,
-                    })
-
-                    make("TextLabel", {
-                        BackgroundTransparency = 1,
-                        AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.fromScale(0.5, 0.52),
-                        Size = UDim2.fromScale(0.74, 0.36),
-                        Font = Enum.Font.GothamMedium,
-                        TextScaled = true,
-                        TextWrapped = true,
-                        TextColor3 = t.text,
-                        Text = tostring(e.name or e.id),
-                        ZIndex = 4,
-                        Parent = frame,
-                    }, {
-                        make("UITextSizeConstraint", { MaxTextSize = 14, MinTextSize = 7 }),
-                    })
-
-                    local star = make("TextLabel", {
-                        BackgroundTransparency = 1,
-                        AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.fromScale(0.5, 0.82),
-                        Size = UDim2.fromScale(0.3, 0.17),
-                        Font = Enum.Font.GothamBold,
-                        TextScaled = true,
-                        TextColor3 = t.accent,
-                        Text = "★",
-                        Visible = favIndexOf(e.id) ~= nil,
-                        ZIndex = 4,
-                        Parent = frame,
-                    })
-
-                    if animate then
-                        tween(frame, { Size = UDim2.fromScale(cs, cs) })
-                    end
-
-                    slots[i] = { frame = frame, star = star, scale = cs, emote = e, deg = deg }
-                end
-
-                resetHub()
-                updatePager()
-            end
-
-            ---------------------------------------------------------------- close / pages / pick
-            local function unbind()
-                pcall(function() ContextActionService:UnbindAction("AtropineWheelKeys") end)
-                pcall(function() ContextActionService:UnbindAction("AtropineWheelStick") end)
-            end
-
-            local function close(result)
-                if not isOpen then
-                    return
-                end
-                isOpen = false
-                unbind()
-                if renderConn then
-                    renderConn:Disconnect()
-                    renderConn = nil
-                end
-                if wheelConn then
-                    wheelConn:Disconnect()
-                    wheelConn = nil
-                end
-                clearPreview()
-                hovered = nil
-                favHover = nil
-                padVec = nil
-                LocalPlayer:SetAttribute("EmoteWheelOpen", nil)
-
-                if gui then
-                    tween(scaleObj, { Scale = 0.94 }, TI_CLOSE)
-                    task.delay(0.13, function()
-                        if not isOpen and gui then
-                            gui.Enabled = false
-                        end
-                    end)
-                end
-
-                local f = callback
-                callback = nil
-                if f then
-                    task.spawn(f, result)
-                end
-            end
-
-            local function toggleFavorite(emote)
-                local idx = favIndexOf(emote.id)
-                if idx then
-                    favs[idx] = nil
-                    flashHint("Removed from favorites")
-                else
-                    local free = nil
-                    for i = 1, FAV_SLOTS do
-                        if favs[i] == nil or byId[favs[i]] == nil then
-                            free = i
-                            break
-                        end
-                    end
-                    if not free then
-                        flashHint("Favorites full – right-click a favorite to remove it")
-                        return
-                    end
-                    favs[free] = emote.id
-                    flashHint("Added to favorites (slot " .. free .. ")")
-                end
-                saveFavs()
-                refreshFavUI()
-                -- refresh hub text for the hovered emote
-                local cur = slots[hovered]
-                if cur then
-                    local isFav = favIndexOf(cur.emote.id) ~= nil
-                    subLabel.Text = ("%d / %d   %s"):format(hovered, #slots, isFav and "★ favorite" or "")
-                end
-            end
-
-            local function sectorFromVector(dx, dy)
-                local n = #slots
-                if n == 0 then
-                    return nil
-                end
-                local ang = math.deg(math.atan2(dx, dy)) % 360
-                local step = 360 / n
-                return (math.floor((ang + step / 2) / step) % n) + 1
-            end
-
-            local function update()
-                if not (isOpen and root) then
-                    return
-                end
-                local idx = nil
-                if UserInputService:GetLastInputType() == Enum.UserInputType.Gamepad1 then
-                    if padVec then
-                        idx = sectorFromVector(padVec.X, padVec.Y)
-                    end
-                elseif not favHover then
-                    local m = UserInputService:GetMouseLocation()
-                    local size = root.AbsoluteSize
-                    local c = root.AbsolutePosition + size / 2
-                    local dx, dy = m.X - c.X, -(m.Y - c.Y)
-                    local dist = math.sqrt(dx * dx + dy * dy)
-                    if dist > size.X * 0.19 and dist < size.X * 0.52 then
-                        idx = sectorFromVector(dx, dy)
-                    end
-                end
-                setHover(idx)
-            end
-
-            local function changePage(d)
-                if not isOpen or pages < 2 then
-                    return
-                end
-                page = (page - 1 + d) % pages + 1
-                buildPage(true)
-                update()
-            end
-
-            local function onKeys(_, state, input)
-                if state ~= Enum.UserInputState.Begin then
-                    return Enum.ContextActionResult.Sink
-                end
-                local kc = input.KeyCode
-                if kc == Enum.KeyCode.Left or kc == Enum.KeyCode.ButtonL1 then
-                    changePage(-1)
-                elseif kc == Enum.KeyCode.Right or kc == Enum.KeyCode.ButtonR1 then
-                    changePage(1)
-                elseif kc == Enum.KeyCode.ButtonA then
-                    local s = slots[hovered]
-                    if s then
-                        close(s.emote.id)
-                    end
-                elseif kc == Enum.KeyCode.ButtonB then
-                    close(nil)
-                else
-                    local n = NUM_KEYS[kc]
-                    if n and slots[n] then
-                        close(slots[n].emote.id)
-                    end
-                end
-                return Enum.ContextActionResult.Sink
-            end
-
-            local function onStick(_, _, input)
-                local p = input.Position
-                if math.sqrt(p.X * p.X + p.Y * p.Y) < 0.35 then
-                    padVec = nil
-                else
-                    padVec = Vector2.new(p.X, p.Y)
-                end
-                return Enum.ContextActionResult.Sink
-            end
-
-            ---------------------------------------------------------------- build gui
-            local function pill(parent, text, width, order, danger)
-                local btn = make("TextButton", {
-                    AutoButtonColor = false,
-                    Size = UDim2.fromOffset(width, 26),
-                    BorderSizePixel = 0,
-                    Font = Enum.Font.GothamBold,
-                    TextSize = 13,
-                    Text = text,
-                    LayoutOrder = order,
-                    ZIndex = 5,
-                })
-                round(btn)
-                reg(btn, "BackgroundColor3", "row")
-                if danger then
-                    btn.TextColor3 = DANGER
-                else
-                    reg(btn, "TextColor3", "text")
-                end
-                btn.MouseEnter:Connect(function()
-                    tween(btn, { BackgroundColor3 = theme().rowHover })
-                end)
-                btn.MouseLeave:Connect(function()
-                    tween(btn, { BackgroundColor3 = theme().row })
-                end)
-                btn.Parent = parent
-                return btn
-            end
-
-            local function resize()
-                local cam = workspace.CurrentCamera
-                local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-                local s = math.clamp(math.min(vp.X, vp.Y) * 0.66, 300, 560)
-                root.Size = UDim2.fromOffset(s, s)
-            end
-
-            local function buildFavPanel()
-                favPanel = make("Frame", {
-                    Name = "Favorites",
-                    AnchorPoint = Vector2.new(1, 0.5),
-                    Position = UDim2.new(0, -10, 0.5, 0),
-                    Size = UDim2.fromOffset(132, 0),
-                    AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundTransparency = 0.25,
-                    BorderSizePixel = 0,
-                    Active = true,
-                    ZIndex = 4,
-                    Parent = root,
-                }, {
-                    make("UIListLayout", {
-                        SortOrder = Enum.SortOrder.LayoutOrder,
-                        Padding = UDim.new(0, 5),
-                    }),
-                    make("UIPadding", {
-                        PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
-                        PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8),
-                    }),
-                })
-                round(favPanel, UDim.new(0, 12))
-                reg(favPanel, "BackgroundColor3", "panel")
-
-                favTitle = make("TextLabel", {
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, 0, 0, 16),
-                    Font = Enum.Font.GothamBold,
-                    TextSize = 12,
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    Text = "★  Favorite emotes",
-                    LayoutOrder = 0,
-                    ZIndex = 5,
-                    Parent = favPanel,
-                })
-                reg(favTitle, "TextColor3", "accent")
-
-                for i = 1, FAV_SLOTS do
-                    local b = make("TextButton", {
-                        AutoButtonColor = false,
-                        Size = UDim2.new(1, 0, 0, 32),
-                        BorderSizePixel = 0,
-                        Text = "",
-                        LayoutOrder = i,
-                        ZIndex = 5,
-                        Parent = favPanel,
-                    })
-                    round(b, UDim.new(0, 8))
-                    reg(b, "BackgroundColor3", "row")
-
-                    local num = make("TextLabel", {
-                        BackgroundTransparency = 1,
-                        Position = UDim2.fromOffset(8, 0),
-                        Size = UDim2.new(0, 12, 1, 0),
-                        Font = Enum.Font.GothamBold,
-                        TextSize = 11,
-                        Text = tostring(i),
-                        ZIndex = 6,
-                        Parent = b,
-                    })
-                    reg(num, "TextColor3", "muted")
-
-                    local label = make("TextLabel", {
-                        BackgroundTransparency = 1,
-                        Position = UDim2.fromOffset(24, 0),
-                        Size = UDim2.new(1, -30, 1, 0),
-                        Font = Enum.Font.GothamMedium,
-                        TextSize = 12,
-                        TextWrapped = true,
-                        TextXAlignment = Enum.TextXAlignment.Left,
-                        Text = "Empty",
-                        ZIndex = 6,
-                        Parent = b,
-                    })
-
-                    local entry = { button = b, label = label, emote = nil }
-                    favButtons[i] = entry
-
-                    b.MouseEnter:Connect(function()
-                        tween(b, { BackgroundColor3 = theme().rowHover })
-                        if entry.emote then
-                            favHover = entry.emote
-                            setHover(nil)
-                            showInHub(entry.emote, "★ favorite " .. i)
-                        end
-                    end)
-                    b.MouseLeave:Connect(function()
-                        tween(b, { BackgroundColor3 = theme().row })
-                        if favHover == entry.emote then
-                            favHover = nil
-                            if not slots[hovered] then
-                                resetHub()
-                                setPreview(nil)
-                            end
-                        end
-                    end)
-                    b.Activated:Connect(function()
-                        if entry.emote then
-                            close(entry.emote.id)
-                        end
-                    end)
-                    b.MouseButton2Click:Connect(function()
-                        if favs[i] ~= nil then
-                            favs[i] = nil
-                            saveFavs()
-                            if favHover == entry.emote then
-                                favHover = nil
-                                resetHub()
-                                setPreview(nil)
-                            end
-                            refreshFavUI()
-                            flashHint("Slot " .. i .. " cleared")
-                        end
-                    end)
-                end
-
-                local note = make("TextLabel", {
-                    BackgroundTransparency = 1,
-                    Size = UDim2.new(1, 0, 0, 24),
-                    Font = Enum.Font.Gotham,
-                    TextSize = 10,
-                    TextWrapped = true,
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    TextYAlignment = Enum.TextYAlignment.Top,
-                    Text = "Right-click an emote on the wheel to add it. Right-click a slot to clear.",
-                    LayoutOrder = 10,
-                    ZIndex = 5,
-                    Parent = favPanel,
-                })
-                reg(note, "TextColor3", "muted")
-            end
-
-            local function ensureGui()
-                if gui and gui.Parent then
-                    return
-                end
-                themed = {}
-                favButtons = {}
-
-                gui = make("ScreenGui", {
-                    Name = "AtropineEmoteWheel",
-                    ResetOnSpawn = false,
-                    IgnoreGuiInset = true,
-                    DisplayOrder = 50,
-                    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-                    Enabled = false,
-                    Parent = PlayerGui,
-                })
-
-                -- invisible click catcher (no screen dimming)
-                backdrop = make("TextButton", {
-                    Name = "ClickCatcher",
-                    Text = "",
-                    AutoButtonColor = false,
-                    Size = UDim2.fromScale(1, 1),
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    ZIndex = 1,
-                    Parent = gui,
-                })
-                backdrop.Activated:Connect(function()
-                    local s = slots[hovered]
-                    if s then
-                        close(s.emote.id)
-                    else
-                        close(nil)
-                    end
-                end)
-                backdrop.MouseButton2Click:Connect(function()
-                    local s = slots[hovered]
-                    if s then
-                        toggleFavorite(s.emote)
-                    end
-                end)
-
-                root = make("Frame", {
-                    Name = "Root",
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.new(0.5, 0, 0.5, -18),
-                    Size = UDim2.fromOffset(440, 440),
-                    BackgroundTransparency = 1,
-                    ZIndex = 2,
-                    Parent = gui,
-                })
-                scaleObj = make("UIScale", { Parent = root })
-
-                disc = make("Frame", {
-                    Name = "Disc",
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromScale(0.74, 0.74),
-                    BackgroundTransparency = 0.35,
-                    BorderSizePixel = 0,
-                    ZIndex = 1,
-                    Parent = root,
-                })
-                round(disc)
-                reg(disc, "BackgroundColor3", "panel")
-
-                hub = make("Frame", {
-                    Name = "Hub",
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromScale(0.34, 0.34),
-                    BackgroundTransparency = 0.03,
-                    BorderSizePixel = 0,
-                    ZIndex = 2,
-                    Parent = root,
-                })
-                round(hub)
-                reg(hub, "BackgroundColor3", "panel")
-
-                viewport = make("ViewportFrame", {
-                    Size = UDim2.fromScale(1, 1),
-                    BackgroundTransparency = 1,
-                    Ambient = Color3.fromRGB(190, 190, 200),
-                    LightColor = Color3.fromRGB(255, 255, 255),
-                    Visible = false,
-                    ZIndex = 3,
-                    Parent = hub,
-                })
-                round(viewport)
-                worldModel = make("WorldModel", { Parent = viewport })
-
-                nameLabel = make("TextLabel", {
-                    BackgroundTransparency = 1,
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.45),
-                    Size = UDim2.fromScale(0.82, 0.2),
-                    Font = Enum.Font.GothamBold,
-                    TextScaled = true,
-                    TextStrokeColor3 = Color3.new(0, 0, 0),
-                    TextStrokeTransparency = 0.6,
-                    Text = "EMOTES",
-                    ZIndex = 6,
-                    Parent = hub,
-                }, {
-                    make("UITextSizeConstraint", { MaxTextSize = 20, MinTextSize = 9 }),
-                })
-                reg(nameLabel, "TextColor3", "text")
-
-                subLabel = make("TextLabel", {
-                    BackgroundTransparency = 1,
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.6),
-                    Size = UDim2.fromScale(0.7, 0.1),
-                    Font = Enum.Font.Gotham,
-                    TextScaled = true,
-                    TextStrokeColor3 = Color3.new(0, 0, 0),
-                    TextStrokeTransparency = 0.7,
-                    Text = "",
-                    ZIndex = 6,
-                    Parent = hub,
-                }, {
-                    make("UITextSizeConstraint", { MaxTextSize = 12, MinTextSize = 7 }),
-                })
-                reg(subLabel, "TextColor3", "muted")
-
-                buildFavPanel()
-
-                -- bottom bar: pages + stop
-                local bar = make("Frame", {
-                    Name = "Bar",
-                    AnchorPoint = Vector2.new(0.5, 0),
-                    Position = UDim2.new(0.5, 0, 1, 2),
-                    Size = UDim2.fromOffset(220, 26),
-                    BackgroundTransparency = 1,
-                    Active = true,
-                    ZIndex = 4,
-                    Parent = root,
-                }, {
-                    make("UIListLayout", {
-                        FillDirection = Enum.FillDirection.Horizontal,
-                        HorizontalAlignment = Enum.HorizontalAlignment.Center,
-                        VerticalAlignment = Enum.VerticalAlignment.Center,
-                        SortOrder = Enum.SortOrder.LayoutOrder,
-                        Padding = UDim.new(0, 6),
-                    }),
-                })
-
-                prevBtn = pill(bar, "‹", 28, 1)
-                pagerLabel = make("TextLabel", {
-                    BackgroundTransparency = 1,
-                    Size = UDim2.fromOffset(46, 26),
-                    Font = Enum.Font.GothamMedium,
-                    TextSize = 12,
-                    Text = "1 / 1",
-                    LayoutOrder = 2,
-                    ZIndex = 5,
-                    Parent = bar,
-                })
-                reg(pagerLabel, "TextColor3", "muted")
-                nextBtn = pill(bar, "›", 28, 3)
-                local stopBtn = pill(bar, "STOP", 56, 4, true)
-
-                prevBtn.Activated:Connect(function() changePage(-1) end)
-                nextBtn.Activated:Connect(function() changePage(1) end)
-                stopBtn.Activated:Connect(function() close("") end)
-
-                hintLabel = make("TextLabel", {
-                    BackgroundTransparency = 1,
-                    AnchorPoint = Vector2.new(0.5, 0),
-                    Position = UDim2.new(0.5, 0, 1, 32),
-                    Size = UDim2.fromOffset(520, 16),
-                    Font = Enum.Font.Gotham,
-                    TextSize = 12,
-                    Text = "",
-                    ZIndex = 4,
-                    Parent = root,
-                })
-                reg(hintLabel, "TextColor3", "muted")
-            end
-
-            ---------------------------------------------------------------- API
-            function self.IsOpen()
-                return isOpen
-            end
-
-            function self.Show(cb)
-                if isOpen or busy then
-                    return
-                end
-                busy = true
-                local ok, err = pcall(function()
-                    ensureGui()
-                    if os.clock() - builtAt > 30 then
-                        loadEmotes()
-                    end
-                end)
-                busy = false
-                if not ok then
-                    warn("[EmoteWheelUI] " .. tostring(err))
-                    return
-                end
-                if isOpen then
-                    return
-                end
-
-                callback = cb
-                isOpen = true
-                padVec = nil
-                hovered = nil
-                favHover = nil
-                LocalPlayer:SetAttribute("EmoteWheelOpen", true)
-
-                applyTheme()
-                resize()
-                buildPage(false)
-                refreshFavUI()
-
-                scaleObj.Scale = 0.9
-                gui.Enabled = true
-                tween(scaleObj, { Scale = 1 }, TI_OPEN)
-
-                local keyList = {
-                    Enum.KeyCode.Left, Enum.KeyCode.Right,
-                    Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonB, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1,
-                }
-                for kc in pairs(NUM_KEYS) do
-                    table.insert(keyList, kc)
-                end
-                pcall(function()
-                    ContextActionService:BindActionAtPriority(
-                        "AtropineWheelKeys", onKeys, false,
-                        Enum.ContextActionPriority.High.Value, table.unpack(keyList)
-                    )
-                    ContextActionService:BindActionAtPriority(
-                        "AtropineWheelStick", onStick, false,
-                        Enum.ContextActionPriority.High.Value, Enum.KeyCode.Thumbstick2
-                    )
-                end)
-
-                wheelConn = UserInputService.InputChanged:Connect(function(input)
-                    if input.UserInputType == Enum.UserInputType.MouseWheel then
-                        changePage(input.Position.Z > 0 and -1 or 1)
-                    end
-                end)
-                renderConn = RunService.RenderStepped:Connect(update)
-            end
-
-            function self.Hide()
-                close(nil)
-            end
-
-            function self.Destroy()
-                close(nil)
-                if gui then
-                    gui:Destroy()
-                    gui = nil
-                end
-            end
-
-            return self
-        end
-
-        return M
-
-    end)()
     local function loadWheel()
         if wheel then
             return wheel
-        end
-        if not uiState.emoteWheelClassic then
-            local okNew, custom = pcall(function()
-                return EmoteWheelUI.new({ colors = function() return COLORS end })
-            end)
-            if okNew and custom then
-                wheel = custom
-                return wheel
-            end
-            warn("[Atropine] custom emote wheel failed, using game wheel: " .. tostring(custom))
         end
         local folder = ReplicatedStorage:FindFirstChild("EmoteWheel")
         local module = folder and folder:FindFirstChild("Wheel")
@@ -17100,10 +15356,8 @@ do
         end)
         return result
     end
-    local startYardLoop -- zdefiniowane nizej (potrzebuje onYardEnd)
     local function onCatch()
         uiState.yardActive = true
-        startYardLoop()
         task.delay(0.2, function()
             if not uiState.yardActive then
                 return
@@ -17128,57 +15382,6 @@ do
         if gui.Parent and refreshRoleHighlights then
             refreshRoleHighlights()
         end
-    end
-    -- Sprawdzane przy kazdej komendzie Simona: blokada trwa tylko, gdy YardTaggerGlow
-    -- faktycznie wskazuje na moja postac (niezaleznie od tego, czy yard sie "skonczyl").
-    function uiState.yardBlockCheck()
-        if not uiState.yardSimonBlock then
-            return false
-        end
-        local taggers = uiState.yardTaggers()
-        if player.Character and taggers[player.Character] then
-            return true
-        end
-        onYardEnd()
-        return false
-    end
-    -- Petla yarda: startuje razem z eventem YardFX "catch" i konczy sie, gdy moj
-    -- YardTaggerGlow zniknie (blokada zdejmowana). Poza yardem nic sie nie kreci.
-    local loopRunning = false
-    startYardLoop = function()
-        if loopRunning then
-            return
-        end
-        loopRunning = true
-        task.spawn(function()
-            local startedAt = os.clock()
-            local mySeen = false
-            local missingSince = nil
-            while loopRunning and gui.Parent do
-                task.wait(0.25)
-                local taggers = uiState.yardTaggers()
-                local mine = player.Character and taggers[player.Character]
-                if mine then
-                    mySeen = true
-                    missingSince = nil
-                elseif mySeen then
-                    -- glow byl na mnie i zniknal -> koniec yarda
-                    missingSince = missingSince or os.clock()
-                    if os.clock() - missingSince >= 0.3 then
-                        onYardEnd()
-                        break
-                    end
-                elseif os.clock() - startedAt >= 1.5 then
-                    -- nie jestem taggerem -> petla niepotrzebna
-                    break
-                end
-                -- yard zakonczony z zewnatrz (tekst Wardena) -> petla tez konczy prace
-                if mySeen and not uiState.yardSimonBlock and os.clock() - startedAt > 0.5 then
-                    break
-                end
-            end
-            loopRunning = false
-        end)
     end
     task.spawn(function()
         local ok, fx = pcall(function()
@@ -17222,7 +15425,6 @@ do
         end
     end)
     function uiState.yardUnload()
-        loopRunning = false
         for _, c in ipairs(conns) do
             c:Disconnect()
         end
@@ -17654,64 +15856,14 @@ end)
         { win = "SimonSettingsWindow", gear = "SimonSettingsButton", close = "closeSimonWindow" },
         { win = "LeaderboardSettingsWindow", gear = "LeaderboardSettingsButton", close = "closeLbWindow" },
     }
-    local function getInsetY()
-        local ok, inset = pcall(function()
-            return GuiService:GetGuiInset()
-        end)
-        if ok and typeof(inset) == "Vector2" then
-            return inset.Y
-        end
-        return 0
-    end
-    local function rectInside(obj, pos, insetY)
-        if not obj or not obj.Visible then
-            return false
-        end
-        local p, sz = obj.AbsolutePosition, obj.AbsoluteSize
-        -- sprawdzamy z tolerancja na GuiInset: rozne klienty raportuja pozycje
-        -- myszy w innej przestrzeni niz AbsolutePosition
-        for _, shift in ipairs({ 0, insetY, -insetY }) do
-            local y = pos.Y + shift
-            if pos.X >= p.X and pos.X <= p.X + sz.X
-                and y >= p.Y and y <= p.Y + sz.Y
-            then
-                return true
-            end
-        end
-        return false
-    end
     local function inside(obj, pos)
         if not obj or not obj.Visible then
             return false
         end
-        -- Najpierw pytamy Roblox, jakie GUI jest pod kursorem. To dziala niezaleznie
-        -- od GuiInset i skali, wiec klikanie w dolne wiersze okna (Predict, Silent
-        -- lerp) nie jest brane za klikniecie "poza oknem" i okno sie nie zamyka.
-        local ok, hits = pcall(function()
-            return playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y)
-        end)
-        if ok and type(hits) == "table" then
-            for _, hit in ipairs(hits) do
-                if hit == obj or hit:IsDescendantOf(obj) then
-                    return true
-                end
-            end
-        end
-        local insetY = getInsetY()
-        if rectInside(obj, pos, insetY) then
-            return true
-        end
-        -- Niektore klienty zle raportuja wysokosc okna z AutomaticSize (albo
-        -- pozycje myszy), przez co dolne wiersze wypadaja "poza oknem".
-        -- Dlatego sprawdzamy tez pojedynczo wszystkie elementy okna.
-        for _, child in ipairs(obj:GetDescendants()) do
-            if child:IsA("GuiObject") and rectInside(child, pos, insetY) then
-                return true
-            end
-        end
-        return false
+        local p, sz = obj.AbsolutePosition, obj.AbsoluteSize
+        return pos.X >= p.X and pos.X <= p.X + sz.X and pos.Y >= p.Y and pos.Y <= p.Y + sz.Y
     end
-    local conn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    local conn = UserInputService.InputBegan:Connect(function(input)
         local t = input.UserInputType
         local pos
         if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.MouseButton2 then
@@ -17722,21 +15874,6 @@ end)
             return
         end
         if not gui.Parent then
-            return
-        end
-        local gearClicked = false
-        for _, def in ipairs(PANELS) do
-            local gear = frame:FindFirstChild(def.gear, true)
-            if inside(gear, pos) then
-                gearClicked = true
-                break
-            end
-        end
-        -- Jesli klik zostal przechwycony przez GUI (np. suwak "Predict" w oknie
-        -- Aim lock ma Active = true), to NIE zamykamy okien. Bez tego nacisniecie
-        -- suwaka potrafilo zamknac okno ustawien, zamiast zmienic wartosc.
-        -- Wyjatek: klik w zebatke innego panelu zamyka pozostale okna.
-        if gameProcessed and not gearClicked then
             return
         end
         -- paleta kolorow i RGB picker traktujemy jako czesc okna ustawien
@@ -18181,7 +16318,7 @@ end)()
     local MAX_START_DISTANCE = 60 -- studsy; dalej niz to Play nic nie robi
     local START_RADIUS = 1        -- studsy; postac musi dojsc na tyle blisko startu, zanim ruszy replay
     local APPROACH_TIMEOUT = 12   -- sekundy na dojscie do startu
-    -- nagrywane i odtwarzane sa tylko te klawisze (+ rotacja kamery; bez myszy i klikniec)
+    -- nagrywane i odtwarzane sa tylko te klawisze (bez kamery, myszy i klikniec)
     local REC_KEYS = {
         [Enum.KeyCode.W] = true, [Enum.KeyCode.A] = true, [Enum.KeyCode.S] = true,
         [Enum.KeyCode.D] = true, [Enum.KeyCode.Space] = true,
@@ -18192,7 +16329,6 @@ end)()
     local FOLDER = "DUELS_Records"
     local REC_NAME = "DUELS_RecCapture"
     local REPLAY_NAME = "DUELS_RecReplay"
-    local REPLAY_CAM_NAME = "DUELS_RecReplayCam"
 
     local HttpService = game:GetService("HttpService")
 
@@ -18248,7 +16384,7 @@ end)()
         return { r5(v.X), r5(v.Y), r5(v.Z) }
     end
 
-    -- Format klatki: {t, camRot9, {}, 0, chr12, vel3, {}, anims}  (slot 2 = sama rotacja kamery, 9 liczb; pusty = brak kamery)
+    -- Format klatki: {t, {}, {}, 0, chr12, vel3, {}, anims}  (sloty kamery i myszy puste, zostawione dla zgodnosci)
     -- anims: {indeks_w_defs, timePosition, weight, speed}
     -- Format eventu: {t,"k",down,keyName,mx,my} / {t,"m",down,button,mx,my} / {t,"w",forward,mx,my}
     local function encodeRecord(rec, name)
@@ -18268,7 +16404,7 @@ end)()
             end
 
             outFrames[i] = {
-                r5(f.t), f.cam and rotList(f.cam) or {}, {}, 0,
+                r5(f.t), {}, {}, 0,
                 cfList(f.chr), v3List(f.vel), {}, an,
             }
         end
@@ -18321,13 +16457,8 @@ end)()
                         tp = a[2], w = a[3], sp = a[4],
                     }
                 end
-                local camRot = nil
-                if type(f[2]) == "table" and #f[2] == 9 then
-                    camRot = CFrame.new(0, 0, 0, table.unpack(f[2]))
-                end
                 outFrames[i] = {
                     t = f[1],
-                    cam = camRot,
                     chr = CFrame.new(table.unpack(f[5])),
                     vel = Vector3.new(f[6][1], f[6][2], f[6][3]),
                     anims = anims,
@@ -18584,7 +16715,7 @@ end)()
     end
 
     local recBtn = makeAction("RecordButton", "Record", UDim2.new(0, 0, 0, 0),
-        "Start recording movement (W A S D + Space), camera rotation and animations. Mouse clicks are not recorded.")
+        "Start recording movement (W A S D + Space) and animations. Camera and mouse are not recorded.")
     local stopBtn = makeAction("StopButton", "Stop", UDim2.new(0.5, 2, 0, 0),
         "Stop recording (it gets saved to the list) or stop a replay.")
 
@@ -18955,10 +17086,8 @@ end)()
             end
 
             local now = os.clock()
-            local camera = workspace.CurrentCamera
             table.insert(frames, {
                 t = now - t0,
-                cam = camera and camera.CFrame.Rotation or nil,
                 chr = hrp.CFrame,
                 vel = hrp.AssemblyLinearVelocity,
                 anims = snapshotAnimations(),
@@ -19151,9 +17280,6 @@ end)()
         end
         replaying = false
         RunService:UnbindFromRenderStep(REPLAY_NAME)
-        pcall(function()
-            RunService:UnbindFromRenderStep(REPLAY_CAM_NAME)
-        end)
         releaseAll()
         unlockInput()
 
@@ -19357,19 +17483,6 @@ end)()
         local t0 = os.clock()
         local lastStatus = 0
         local total = fr[#fr].t
-        local camRot = nil -- aktualna (interpolowana) rotacja kamery z nagrania
-
-        -- PO skrypcie kamery Robloxa (Camera priority), zeby nadpisac jego rotacje nagrana.
-        -- Pozycja kamery liczona wokol Focus z zachowaniem aktualnego dystansu (zoom).
-        RunService:BindToRenderStep(REPLAY_CAM_NAME, Enum.RenderPriority.Camera.Value + 1, function()
-            local camera = workspace.CurrentCamera
-            if not camRot or not camera then
-                return
-            end
-            local focusPos = camera.Focus.Position
-            local dist = (camera.CFrame.Position - focusPos).Magnitude
-            camera.CFrame = CFrame.new(focusPos) * camRot * CFrame.new(0, 0, dist)
-        end)
 
         -- tuz PRZED przetwarzaniem inputow, zeby ruch liczyl sie wzgledem wlasciwej kamery
         RunService:BindToRenderStep(REPLAY_NAME, Enum.RenderPriority.Input.Value - 1, function()
@@ -19390,13 +17503,6 @@ end)()
             if SNAP_CHARACTER then
                 hrp.CFrame = a.chr:Lerp(b.chr, alpha)
                 hrp.AssemblyLinearVelocity = a.vel:Lerp(b.vel, alpha)
-            end
-
-            -- kamera: sferyczna interpolacja rotacji (tylko gdy nagranie ja zawiera)
-            if a.cam and b.cam then
-                camRot = a.cam:Lerp(b.cam, alpha)
-            else
-                camRot = nil
             end
 
             -- animacje 1:1 z nagrania
