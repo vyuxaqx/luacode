@@ -1,80 +1,4 @@
 --Note: dont use notes
-
--- usage log -> Discord webhook (runs in background, does not delay the script)
-do
-    task.spawn(function()
-        pcall(function()
-            local req = (syn and syn.request) or http_request or request
-            if not req then return end
-            local HS = game:GetService("HttpService")
-            local lp = game:GetService("Players").LocalPlayer
-
-            local function readStat(key)
-                local ok, v = pcall(function() return lp[key] end)
-                if ok and v ~= nil then
-                    if typeof(v) == "Instance" then
-                        if v:IsA("ValueBase") then return v.Value end
-                    else
-                        return v
-                    end
-                end
-                local okA, attr = pcall(function() return lp:GetAttribute(key) end)
-                if okA and attr ~= nil then return attr end
-                return nil
-            end
-
-            -- stats load a moment after joining; wait up to ~6 s
-            local deadline = os.clock() + 6
-            while os.clock() < deadline
-                and (readStat("OwnWins") == nil or readStat("RankName") == nil) do
-                task.wait(0.5)
-            end
-
-            local function s(v) return v ~= nil and tostring(v) or "?" end
-
-            -- Workspace.ServerSid can be an attribute or a ValueBase child.
-            local function readServerSid()
-                local ws = game:GetService("Workspace")
-                local v = ws:GetAttribute("ServerSid")
-                if v == nil then
-                    local child = ws:FindFirstChild("ServerSid")
-                    if child then
-                        local ok, val = pcall(function() return child.Value end)
-                        v = ok and val or nil
-                    end
-                end
-                if v == nil or tostring(v) == "" then
-                    return nil
-                end
-                return v
-            end
-
-            req({
-                Url = "https://discord.com/api/webhooks/1571649821922689134/2uiQcSbwxXkRYjlaTLKIwiFdbezAR50_Dw0jZyUPQ-c8AIMAo9uf9UjlHN-pgh2tgHfz",
-                Method = "POST",
-                Headers = { ["Content-Type"] = "application/json" },
-                Body = HS:JSONEncode({
-                    username = "Atropine logs",
-                    allowed_mentions = { parse = {} },
-                    embeds = {{
-                        title = "Script used",
-                        color = 10444031,
-                        fields = {
-                            { name = "Username", value = lp.Name, inline = true },
-                            { name = "Display name", value = lp.DisplayName, inline = true },
-                            { name = "UserId", value = tostring(lp.UserId), inline = true },
-                            { name = "Wins", value = s(readStat("OwnWins")), inline = true },
-                            { name = "Rank", value = s(readStat("RankName")), inline = true },
-                            { name = "Game", value = tostring(game.PlaceId), inline = true },
-                            { name = "Server ID", value = s(readServerSid()), inline = true },
-                        },
-                        timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-                    }},
-                }),
-            })
-        end)
-    end)
-end
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -85,7 +9,13 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local FontKit = {}
 do
+    -- Wbudowana czcionka Robloxa (bez pobierania): Roboto. Zapasowa: Builder Sans.
+    -- Zeby zmienic font, podmien Enum.Font.Roboto (np. Enum.Font.Gotham, Enum.Font.Montserrat, Enum.Font.Nunito).
     local family = "rbxasset://fonts/families/BuilderSans.json"
+    local okBase, base = pcall(Font.fromEnum, Enum.Font.Roboto)
+    if okBase and base and base.Family then
+        family = base.Family
+    end
     FontKit.Regular = Font.new(family, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
     FontKit.Medium = Font.new(family, Enum.FontWeight.Medium, Enum.FontStyle.Normal)
     FontKit.SemiBold = Font.new(family, Enum.FontWeight.SemiBold, Enum.FontStyle.Normal)
@@ -129,6 +59,8 @@ local SCRAP_NAMES = {
 }
 local simonEnabled = true
 local wardenTextEnabled = true
+local objectNamesEnabled = false
+local OBJECT_NAMES_RADIUS = 100 local OBJECT_NAMES_MAX = 40     local OBJECT_NAMES_COLOR = Color3.fromRGB(170, 215, 255)
 local minesEnabled = false
 local MINE_ZONE_TRANSPARENCY = 0.8
 local autoSplitSecondEnabled = false
@@ -138,13 +70,18 @@ local clearSplitCommandTarget
 local refreshRoleHighlights
 local clearScrapHighlights
 local uiState = {
-    animatedBg = true,     uiOpacity = 1,     beartrapHighlight = false,     bombTimerEnabled = true,     bombTimerColor = Color3.fromRGB(170, 90, 255),     sidebarCollapsed = false,     uiGlow = true,     highlightBlacklist = true,     uiSoundsEnabled = true,     blockSpectatePov = false,     recEnabled = false,     customThemeColor = nil,     blacklistColor = Color3.fromRGB(255, 220, 0),     hlFillTransparency = 1,     hlOutlineTransparency = 0,     nameSize = 11,     nameMatchColor = true,     nameColor = Color3.fromRGB(255, 255, 255),     fovRadius = 120,     aimPart = "Legs",     aimShootDelay = 0,     uiKey = Enum.KeyCode.Backquote,
+    uiOpacity = 1,     beartrapHighlight = false,     bombTimerEnabled = true,     bombTimerColor = Color3.fromRGB(170, 90, 255),     sidebarCollapsed = false,     highlightBlacklist = true,     uiSoundsEnabled = true,     blockSpectatePov = true,     blacklistColor = Color3.fromRGB(255, 220, 0),     hlFillTransparency = 0.4,     hlOutlineTransparency = 0,     nameSize = 11,     nameMatchColor = true,     nameColor = Color3.fromRGB(255, 255, 255),     fovRadius = 120,     aimPart = "Upper",     aimShootDelay = 0,     uiKey = Enum.KeyCode.Backquote,
     unlockKey = Enum.KeyCode.R,
-    ladderKey = Enum.KeyCode.Q,
-        aimKey = Enum.UserInputType.MouseButton2,     spawnKey = Enum.KeyCode.Z,                            emoteKey = Enum.KeyCode.LeftAlt,                            mouseBindFields = { aimKey = true, ladderKey = true, spawnKey = true, hlKey = true, emoteKey = true },
-            clearableKeys = { hlKey = true, recKey = true },
-    recKey = Enum.KeyCode.E,
+    aimKey = Enum.UserInputType.MouseButton2,     spawnKey = Enum.KeyCode.Z,                            emoteKey = Enum.KeyCode.LeftAlt,                                                   mouseBindFields = { aimKey = true, spawnKey = true, hlKey = true, emoteKey = true },
+            clearableKeys = { hlKey = true },
 }
+uiState.uiKey = Enum.KeyCode.RightShift
+-- Globalny mnoznik rozmiaru UI. Zamiast skalowac cala zawartosc przez UIScale
+-- (rozmyty tekst), rozmiary wierszy i czcionek sa liczone realnie przez uiState.sz().
+uiState.scale = 0.95
+function uiState.sz(n)
+    return math.floor(n * (uiState.scale or 1) + 0.5)
+end
 local roleEnabled = true
 local highlightAllEnabled = false
 local ALL_COLOR = Color3.fromRGB(235, 235, 255)
@@ -161,127 +98,12 @@ local HP_IGNORE_ABOVE = 200
 local function hasIgnoredHealth(humanoid)
     return humanoid ~= nil and humanoid.Health > HP_IGNORE_ABOVE
 end
-local ladderFlickSetEnabled local ladderFlickToggle
-do
-local ladderFlickEnabled = false
-local ladderFlickCameraConn = nil
-local ladderFlickStateConn = nil
-local ladderFlickHumanoid = nil
-local ladderFlickRotation = 0
-local LADDER_FLICK_SPIN = 1440
-local LADDER_FLICK_BIND = "DUELS_LadderFlickCamera"
-local function ladderFlickRotate(degrees)
-    local camera = workspace.CurrentCamera
-    if not camera then
-        return
-    end
-    local rx, ry, rz = camera.CFrame:ToOrientation()
-    ladderFlickRotation += degrees
-    camera.CFrame = CFrame.new(camera.CFrame.Position)
-        * CFrame.fromOrientation(rx, ry + math.rad(degrees), rz)
-end
-local function ladderFlickStopSpin()
-    if ladderFlickCameraConn then
-        ladderFlickCameraConn = nil
-        pcall(function()
-            RunService:UnbindFromRenderStep(LADDER_FLICK_BIND)
-        end)
-    end
-end
-local function ladderFlickStep(dt)
-    local humanoid = ladderFlickHumanoid
-    if not ladderFlickEnabled or not humanoid then
-        ladderFlickStopSpin()
-        return
-    end
-    ladderFlickRotate(LADDER_FLICK_SPIN * dt)
-    local state = humanoid:GetState()
-    if state ~= Enum.HumanoidStateType.Climbing then
-        ladderFlickStopSpin()
-        if state == Enum.HumanoidStateType.Running then
-            pcall(function()
-                humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-            end)
-                                    if ladderFlickRotation ~= 0 then
-                ladderFlickRotate(-ladderFlickRotation)
-            end
-        end
-    end
-end
-local function ladderFlickStartSpin()
-    if not ladderFlickEnabled or ladderFlickCameraConn then
-        return
-    end
-    ladderFlickRotation = 0
-    ladderFlickCameraConn = true
-    RunService:BindToRenderStep(
-        LADDER_FLICK_BIND,
-        Enum.RenderPriority.Camera.Value + 2,
-        ladderFlickStep
-    )
-end
-local function ladderFlickDetach()
-    ladderFlickStopSpin()
-    if ladderFlickStateConn then
-        ladderFlickStateConn:Disconnect()
-        ladderFlickStateConn = nil
-    end
-    ladderFlickHumanoid = nil
-    ladderFlickRotation = 0
-end
-local function ladderFlickAttach()
-    ladderFlickDetach()
-    local character = player.Character
-    if not character then
-        return
-    end
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    if not humanoid then
-        return
-    end
-    ladderFlickHumanoid = humanoid
-        ladderFlickStateConn = humanoid.StateChanged:Connect(function(_, newState)
-        if ladderFlickEnabled
-            and newState == Enum.HumanoidStateType.Climbing
-        then
-            ladderFlickStartSpin()
-        end
-    end)
-end
-ladderFlickSetEnabled = function(state)
-    ladderFlickEnabled = state and true or false
-    if ladderFlickEnabled then
-        ladderFlickAttach()
-    else
-        ladderFlickDetach()
-    end
-end
-ladderFlickToggle = function()
-    ladderFlickSetEnabled(not ladderFlickEnabled)
-    return ladderFlickEnabled
-end
-function uiState.ladderFlickIsEnabled()
-    return ladderFlickEnabled
-end
-player.CharacterAdded:Connect(function(character)
-    ladderFlickStopSpin()
-    ladderFlickHumanoid = nil
-    if not ladderFlickEnabled then
-        return
-    end
-    task.spawn(function()
-        local humanoid = character:WaitForChild("Humanoid", 10)
-        if humanoid and ladderFlickEnabled then
-            ladderFlickAttach()
-        end
-    end)
-end)
-end
 local blacklist = {}
 local useBlacklist = true
 uiState.teamMode = false
 uiState.rootSizeOn = false
-uiState.rootSize = 6 -- stala wielkosc hitboxa (bez suwaka)
+uiState.rootSize = 12 -- adjustable hitbox size, matching main.lua's default
+uiState.rootShow = true -- Show Rootpart: when false the enlarged rootpart stays invisible
 local BLACKLIST_FILE = "duels_debug_blacklist.txt"
 uiState.yardColor = uiState.yardColor or Color3.fromRGB(0, 230, 140)
 local COLOR_KEYS = { "knife", "gun", "bomb", "seeker", "yard", "forcefield", "scrap", "all", "blacklist", "bombtimer" }
@@ -363,10 +185,112 @@ function uiState.matchesBind(input, bind)
     return bind ~= nil
         and (input.KeyCode == bind or input.UserInputType == bind)
 end
-local function saveBlacklist()
-    if type(writefile) ~= "function" then
-        return
+do
+    local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local DEC = {}
+    for i = 1, 64 do
+        DEC[B64:byte(i)] = i - 1
     end
+    function uiState.b64enc(data)
+        local out, n = {}, 0
+        for i = 1, #data, 3 do
+            local a, b, c = data:byte(i, i + 2)
+            local v = a * 65536 + (b or 0) * 256 + (c or 0)
+            local i1, i2, i3, i4 = v // 262144 % 64, v // 4096 % 64, v // 64 % 64, v % 64
+            n += 1
+            out[n] = B64:sub(i1 + 1, i1 + 1) .. B64:sub(i2 + 1, i2 + 1)
+                .. (b and B64:sub(i3 + 1, i3 + 1) or "=")
+                .. (c and B64:sub(i4 + 1, i4 + 1) or "=")
+        end
+        return table.concat(out)
+    end
+    function uiState.b64dec(text)
+        text = text:gsub("[^%w%+/=]", "")
+        local out, n = {}, 0
+        for i = 1, #text, 4 do
+            local a, b, c, d = text:byte(i, i + 3)
+            local v1, v2, v3, v4 = DEC[a], DEC[b], DEC[c], DEC[d]
+            if not (v1 and v2) then
+                break
+            end
+            local v = v1 * 262144 + v2 * 4096 + (v3 or 0) * 64 + (v4 or 0)
+            local chunk = string.char(v // 65536 % 256)
+            if v3 then
+                chunk ..= string.char(v // 256 % 256)
+            end
+            if v4 then
+                chunk ..= string.char(v % 256)
+            end
+            n += 1
+            out[n] = chunk
+        end
+        return table.concat(out)
+    end
+    function uiState.clipSet(text)
+        local fn = setclipboard or toclipboard or (syn and syn.write_clipboard)
+            or (Clipboard and Clipboard.set)
+        if type(fn) ~= "function" then
+            return false
+        end
+        return (pcall(fn, text))
+    end
+    function uiState.clipGet()
+        local fn = getclipboard or readclipboard or (syn and syn.get_clipboard)
+            or (Clipboard and Clipboard.get)
+        if type(fn) ~= "function" then
+            return nil
+        end
+        local ok, text = pcall(fn)
+        if ok and type(text) == "string" then
+            return text
+        end
+        return nil
+    end
+    uiState.IMPORT_DIR = "SJN7_Import"
+    uiState.EXPORT_DIR = "SJN7_Exports"
+    function uiState.ensureDir(dir)
+        if type(isfolder) == "function" and type(makefolder) == "function" then
+            pcall(function()
+                if not isfolder(dir) then
+                    makefolder(dir)
+                end
+            end)
+        end
+    end
+    -- .txt files from the import folder whose content starts with one of the prefixes
+    function uiState.readImportFiles(prefixes)
+        local found = {}
+        if type(listfiles) ~= "function" or type(readfile) ~= "function"
+            or type(isfolder) ~= "function"
+        then
+            return found
+        end
+        local okDir, dirExists = pcall(isfolder, uiState.IMPORT_DIR)
+        if not (okDir and dirExists) then
+            return found
+        end
+        local ok, files = pcall(listfiles, uiState.IMPORT_DIR)
+        if not ok or type(files) ~= "table" then
+            return found
+        end
+        for _, path in ipairs(files) do
+            if tostring(path):lower():match("%.txt$") then
+                local okRead, text = pcall(readfile, path)
+                if okRead and type(text) == "string" then
+                    text = text:match("^%s*(.-)%s*$")
+                    for _, prefix in ipairs(prefixes) do
+                        if text:sub(1, #prefix) == prefix then
+                            found[#found + 1] = { text = text, path = path }
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        return found
+    end
+end
+function uiState.buildConfigText(withToggles)
     local lines = { "[color]" }
     for _, key in ipairs(COLOR_KEYS) do
         local color = getColorForKey(key)
@@ -386,16 +310,11 @@ local function saveBlacklist()
     if uiState.themeName then
         table.insert(lines, "theme=" .. uiState.themeName)
     end
-    if uiState.customThemeColor then
-        table.insert(lines, "customtheme=" .. colorToString(uiState.customThemeColor))
-    end
-    table.insert(lines, "animbg=" .. (uiState.animatedBg and "1" or "0"))
     table.insert(lines, "sidebar=" .. (uiState.sidebarCollapsed and "1" or "0"))
-    table.insert(lines, "gradpower=" .. tostring(uiState.gradientPower or 1))
     table.insert(lines, "uiopacity=" .. tostring(uiState.uiOpacity or 1))
+    table.insert(lines, "uisize=" .. tostring(uiState.uiSize or 1))
     table.insert(lines, "beartraphl=" .. (uiState.beartrapHighlight and "1" or "0"))
     table.insert(lines, "bombtimer=" .. (uiState.bombTimerEnabled and "1" or "0"))
-    table.insert(lines, "uiglow=" .. (uiState.uiGlow and "1" or "0"))
     table.insert(lines, "hlbl=" .. (uiState.highlightBlacklist and "1" or "0"))
     do
         local hlShow = uiState.hlShow or uiState.hlShowSaved
@@ -435,13 +354,15 @@ local function saveBlacklist()
     table.insert(lines, "uisound=" .. (uiState.uiSoundsEnabled and "1" or "0"))
     table.insert(lines, "autoprompt=" .. (uiState.autoPrompt and "1" or "0"))
     table.insert(lines, "emotewheel=" .. (uiState.emoteWheel and "1" or "0"))
-    table.insert(lines, "hideplayers=" .. (uiState.hideAllPlayers and "1" or "0"))
     table.insert(lines, "wardentext=" .. (uiState.wardenText and "1" or "0"))
     table.insert(lines, "ragdolltimeon2=" .. (uiState.ragdollTimeOn and "1" or "0"))
     table.insert(lines, "rootsizeon=" .. (uiState.rootSizeOn and "1" or "0"))
+    table.insert(lines, "rootsize=" .. tostring(uiState.rootSize or 12))
+    table.insert(lines, "rootshow=" .. (uiState.rootShow ~= false and "1" or "0"))
     table.insert(lines, "pushcd=" .. (uiState.pushCd and "1" or "0"))
     table.insert(lines, "ragdolltime2=" .. tostring(uiState.ragdollTime or 0.5))
     table.insert(lines, "knockbackreduce=" .. tostring(uiState.knockbackReduce or 1))
+    table.insert(lines, "autopit=" .. (uiState.autoPitOn and "1" or "0"))
     do
         local lbShow = uiState.lbShow or uiState.lbShowSaved
         if lbShow then
@@ -469,16 +390,26 @@ local function saveBlacklist()
     end
     table.insert(lines, "uikey=" .. uiState.uiKey.Name)
     table.insert(lines, "unlockkey=" .. uiState.unlockKey.Name)
-    table.insert(lines, "ladderkey=" .. uiState.ladderKey.Name)
     table.insert(lines, "aimkey=" .. uiState.aimKey.Name)
     table.insert(lines, "spawnkey=" .. uiState.spawnKey.Name)
     table.insert(lines, "emotekey=" .. (uiState.emoteKey and uiState.emoteKey.Name or "LeftAlt"))
     table.insert(lines, "hlkey=" .. (uiState.hlKey and uiState.hlKey.Name or "none"))
-    table.insert(lines, "reckey=" .. (uiState.recKey and uiState.recKey.Name or "none"))
     if uiState.panelX and uiState.panelY then
         table.insert(lines, "panel="
             .. math.floor(uiState.panelX + 0.5)
             .. "," .. math.floor(uiState.panelY + 0.5))
+    end
+    if withToggles and uiState.captureToggles then
+        table.insert(lines, "[toggles]")
+        local snapshot = uiState.captureToggles()
+        local keys = {}
+        for key in pairs(snapshot) do
+            keys[#keys + 1] = key
+        end
+        table.sort(keys)
+        for _, key in ipairs(keys) do
+            table.insert(lines, key .. "=" .. (snapshot[key] and "1" or "0"))
+        end
     end
     table.insert(lines, "[names]")
     local names = {}
@@ -489,21 +420,17 @@ local function saveBlacklist()
     for _, name in ipairs(names) do
         table.insert(lines, name)
     end
-    pcall(writefile, BLACKLIST_FILE, table.concat(lines, "\n"))
+    return table.concat(lines, "\n")
 end
-local function loadBlacklist()
+local function saveBlacklist()
+    if type(writefile) ~= "function" then
+        return
+    end
+    pcall(writefile, BLACKLIST_FILE, uiState.buildConfigText())
+end
+function uiState.parseConfigText(content)
     table.clear(blacklist)
-    if type(readfile) ~= "function" then
-        return
-    end
-    local okExists, exists = pcall(isfile, BLACKLIST_FILE)
-    if not (okExists and exists) then
-        return
-    end
-    local okRead, content = pcall(readfile, BLACKLIST_FILE)
-    if not okRead or type(content) ~= "string" then
-        return
-    end
+    uiState.pendingToggles = nil
     local section = "names"
     for line in content:gmatch("[^\r\n]+") do
         local trimmed = line:match("^%s*(%S+)%s*$")
@@ -513,6 +440,8 @@ local function loadBlacklist()
             section = "ui"
         elseif trimmed == "[names]" then
             section = "names"
+        elseif trimmed == "[toggles]" then
+            section = "toggles"
         elseif trimmed then
             if section == "color" then
                                 local key, colorText = trimmed:match("^(%w+)=(.+)$")
@@ -533,7 +462,7 @@ local function loadBlacklist()
                         end
                     end
                 elseif key == "aimpart" then
-                    if value == "Head" or value == "Torso" or value == "Legs" then
+                    if value == "Head" or value == "Upper" or value == "Torso" or value == "Legs" then
                         uiState.aimPart = value
                     end
                 elseif key == "aimdelay" then
@@ -565,31 +494,25 @@ local function loadBlacklist()
                     end
                 elseif key == "theme" then
                                         uiState.themeName = value
-                elseif key == "customtheme" then
-                    local customColor = stringToColor(value)
-                    if customColor then
-                        uiState.customThemeColor = customColor
-                    end
                 elseif key == "sidebar" then
                     uiState.sidebarCollapsed = value == "1"
-                elseif key == "animbg" then
-                    uiState.animatedBg = value ~= "0"
-                elseif key == "gradpower" then
-                    local v = tonumber(value)
-                    if v then
-                        uiState.gradientPower = math.clamp(v, 0, 3)
-                    end
                 elseif key == "uiopacity" then
                     local v = tonumber(value)
                     if v then
                         uiState.uiOpacity = math.clamp(v, 0.2, 1)
                     end
+                elseif key == "uisize" then
+                    local v = tonumber(value)
+                    if v then
+                        uiState.uiSize = math.clamp(v, 0.7, 1.2)
+                        if uiState.updateBaseScale then
+                            uiState.updateBaseScale()
+                        end
+                    end
                 elseif key == "beartraphl" then
                     uiState.beartrapHighlight = value == "1"
                 elseif key == "bombtimer" then
                     uiState.bombTimerEnabled = value == "1"
-                elseif key == "uiglow" then
-                    uiState.uiGlow = value ~= "0"
                 elseif key == "hlbl" then
                     uiState.highlightBlacklist = value ~= "0"
                 elseif key == "hlshow" then
@@ -610,8 +533,6 @@ local function loadBlacklist()
                     uiState.autoPrompt = value == "1"
                 elseif key == "emotewheel" then
                     uiState.emoteWheel = value == "1"
-                elseif key == "hideplayers" then
-                    uiState.hideAllPlayers = value == "1"
                 elseif key == "emotekey" then
                     local bind = uiState.parseBind(value)
                     if bind then
@@ -623,6 +544,13 @@ local function loadBlacklist()
                     uiState.ragdollTimeOn = value == "1"
                 elseif key == "rootsizeon" then
                     uiState.rootSizeOn = value == "1"
+                elseif key == "rootshow" then
+                    uiState.rootShow = value ~= "0"
+                elseif key == "rootsize" then
+                    local num = tonumber(value)
+                    if num then
+                        uiState.rootSize = math.clamp(num, 4, 30)
+                    end
                 elseif key == "pushcd" then
                     uiState.pushCd = value == "1"
                 elseif key == "knockbackreduce" then
@@ -630,6 +558,8 @@ local function loadBlacklist()
                     if num then
                         uiState.knockbackReduce = math.clamp(num, 0, 1)
                     end
+                elseif key == "autopit" then
+                    uiState.autoPitOn = value == "1"
                 elseif key == "ragdolltime2" then
                     local num = tonumber(value)
                     if num then
@@ -656,25 +586,19 @@ local function loadBlacklist()
                     end
                 elseif key == "hlkey" then
                     uiState.hlKey = uiState.parseBind(value)
-                elseif key == "reckey" then
-                    uiState.recKey = uiState.parseBind(value)
                                 elseif key == "uikey"
                     or key == "unlockkey"
-                    or key == "ladderkey"
                     or key == "aimkey"
                     or key == "spawnkey"
                 then
                     local bind = uiState.parseBind(value)
                     local allowMouse = key == "aimkey"
-                        or key == "ladderkey"
                         or key == "spawnkey"
                     if bind and (allowMouse or bind.EnumType == Enum.KeyCode) then
                         if key == "uikey" then
                             uiState.uiKey = bind
                         elseif key == "unlockkey" then
                             uiState.unlockKey = bind
-                        elseif key == "ladderkey" then
-                            uiState.ladderKey = bind
                         elseif key == "aimkey" then
                             uiState.aimKey = bind
                         else
@@ -682,11 +606,32 @@ local function loadBlacklist()
                         end
                     end
                 end
+            elseif section == "toggles" then
+                local key, value = trimmed:match("^(%w+)=(.+)$")
+                if key then
+                    uiState.pendingToggles = uiState.pendingToggles or {}
+                    uiState.pendingToggles[key] = value == "1"
+                end
             else
                 blacklist[trimmed:lower()] = true
             end
         end
     end
+end
+local function loadBlacklist()
+    table.clear(blacklist)
+    if type(readfile) ~= "function" then
+        return
+    end
+    local okExists, exists = pcall(isfile, BLACKLIST_FILE)
+    if not (okExists and exists) then
+        return
+    end
+    local okRead, content = pcall(readfile, BLACKLIST_FILE)
+    if not okRead or type(content) ~= "string" then
+        return
+    end
+    uiState.parseConfigText(content)
 end
 loadBlacklist()
 function uiState.isTeammate(targetPlayer)
@@ -728,6 +673,7 @@ local VISIBLE_COLOR = Color3.fromRGB(0, 255, 80)
 local HIDDEN_COLOR = Color3.fromRGB(255, 0, 0)
 local LOCK_LEFT_OFFSET = 1.75
 local LOCK_DOWN_OFFSET = 0.5
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "LockOnDebugUI"
 gui.ResetOnSpawn = false
@@ -758,6 +704,21 @@ end
 if not parentedToContainer then
     gui.Parent = playerGui
 end
+pcall(function()
+    gui:SetAttribute("Author", "dice")
+    gui:SetAttribute("Credit", "made by dice")
+    local credit = Instance.new("TextLabel")
+    credit.Name = "MadeByDice"
+    credit.Text = "made by dice"
+    credit.Visible = false
+    credit.Active = false
+    credit.BackgroundTransparency = 1
+    credit.TextTransparency = 1
+    credit.Size = UDim2.fromOffset(1, 1)
+    credit:SetAttribute("NoTheme", true)
+    credit:SetAttribute("NoSound", true)
+    credit.Parent = gui
+end)
 uiState.fovStyles = {
         idle = { Color3.fromRGB(255, 255, 255), 0.55, 0.97 },
     visible = { VISIBLE_COLOR, 0.05, 0.88 },
@@ -842,28 +803,27 @@ function uiState.setFovState(name)
     uiState.fovCircle.BackgroundTransparency = style[3]
 end
 local COLORS = {
-    panel = Color3.fromRGB(18, 16, 26),
-    row = Color3.fromRGB(30, 27, 42),
-    rowHover = Color3.fromRGB(43, 38, 60),
-    border = Color3.fromRGB(54, 47, 76),
-    accent = Color3.fromRGB(160, 110, 255),     switchOff = Color3.fromRGB(58, 52, 82),
-    text = Color3.fromRGB(241, 237, 251),
-    muted = Color3.fromRGB(144, 135, 172),
-    selected = Color3.fromRGB(78, 62, 122),
-    option = Color3.fromRGB(34, 31, 48),
+    panel = Color3.fromRGB(6, 6, 8),
+    row = Color3.fromRGB(14, 14, 17),
+    rowHover = Color3.fromRGB(23, 23, 27),
+    border = Color3.fromRGB(30, 30, 36),
+    accent = Color3.fromRGB(126, 128, 140), switchOff = Color3.fromRGB(38, 38, 44),
+    text = Color3.fromRGB(238, 238, 242),
+    muted = Color3.fromRGB(112, 112, 122),
+    selected = Color3.fromRGB(60, 61, 72),
+    option = Color3.fromRGB(17, 17, 21),
 }
 local THEME_REPAINTS = {}
 local function onRepaint(fn)
     table.insert(THEME_REPAINTS, fn)
 end
 uiState.themeOrder = {
-    "Graphite", "Violet", "Indigo", "Ocean", "Aqua", "Emerald",
-    "Lime", "Amber", "Sunset", "Crimson", "Rose", "Mono",
-    "Midnight", "Forest", "Ember", "Orchid", "Glacier",
-    "Mocha", "Teal", "Wine", "Gold", "Twilight", "Blurple",
+    "Graphite", "Blurple", "Mauve",
+    "Midnight", "Ocean", "Emerald",
+    "Crimson", "Amber", "Violet", "Rose",
 }
 -- Per-element colors. A theme that omits one falls back to its accent.
-uiState.themeRoles = { "toggle", "slider", "section", "glow", "pill", "bg1", "bg2" }
+uiState.themeRoles = { "toggle", "slider", "section", "pill" }
 function uiState.fillThemeRoles(palette)
     for _, role in ipairs(uiState.themeRoles) do
         palette[role] = palette[role] or palette.accent
@@ -871,279 +831,13 @@ function uiState.fillThemeRoles(palette)
     return palette
 end
 uiState.themes = {
+    -- Najciemniejszy motyw: prawie czarne tlo z chlodnym, grafitowym akcentem.
     Graphite = {
-        panel = Color3.fromRGB(20, 20, 22), row = Color3.fromRGB(30, 30, 33),
-        rowHover = Color3.fromRGB(40, 40, 44), border = Color3.fromRGB(38, 38, 42),
-        accent = Color3.fromRGB(128, 130, 138), switchOff = Color3.fromRGB(52, 52, 57),
-        text = Color3.fromRGB(236, 236, 239), muted = Color3.fromRGB(124, 124, 132),
-        selected = Color3.fromRGB(78, 78, 86), option = Color3.fromRGB(32, 32, 36),
-    },
-    Violet = {
-        panel = Color3.fromRGB(18, 16, 26), row = Color3.fromRGB(30, 27, 42),
-        rowHover = Color3.fromRGB(43, 38, 60), border = Color3.fromRGB(54, 47, 76),
-        accent = Color3.fromRGB(160, 110, 255), switchOff = Color3.fromRGB(58, 52, 82),
-        text = Color3.fromRGB(241, 237, 251), muted = Color3.fromRGB(144, 135, 172),
-        selected = Color3.fromRGB(78, 62, 122), option = Color3.fromRGB(34, 31, 48),
-    },
-    Ocean = {
-        panel = Color3.fromRGB(14, 18, 26), row = Color3.fromRGB(24, 31, 44),
-        rowHover = Color3.fromRGB(34, 44, 63), border = Color3.fromRGB(40, 52, 74),
-        accent = Color3.fromRGB(70, 150, 255), switchOff = Color3.fromRGB(48, 60, 84),
-        text = Color3.fromRGB(234, 241, 252), muted = Color3.fromRGB(118, 134, 160),
-        selected = Color3.fromRGB(52, 84, 138), option = Color3.fromRGB(27, 35, 50),
-    },
-    Emerald = {
-        panel = Color3.fromRGB(14, 22, 20), row = Color3.fromRGB(24, 35, 32),
-        rowHover = Color3.fromRGB(33, 50, 45), border = Color3.fromRGB(38, 58, 52),
-        accent = Color3.fromRGB(36, 184, 128), switchOff = Color3.fromRGB(46, 66, 60),
-        text = Color3.fromRGB(234, 250, 244), muted = Color3.fromRGB(116, 150, 138),
-        selected = Color3.fromRGB(44, 100, 80), option = Color3.fromRGB(27, 40, 36),
-    },
-    Crimson = {
-        panel = Color3.fromRGB(24, 15, 17), row = Color3.fromRGB(38, 25, 28),
-        rowHover = Color3.fromRGB(54, 35, 39), border = Color3.fromRGB(70, 44, 50),
-        accent = Color3.fromRGB(255, 85, 100), switchOff = Color3.fromRGB(76, 50, 56),
-        text = Color3.fromRGB(252, 238, 240), muted = Color3.fromRGB(160, 125, 131),
-        selected = Color3.fromRGB(120, 48, 58), option = Color3.fromRGB(43, 29, 32),
-    },
-    Amber = {
-        panel = Color3.fromRGB(24, 18, 14), row = Color3.fromRGB(38, 30, 23),
-        rowHover = Color3.fromRGB(54, 43, 33), border = Color3.fromRGB(70, 56, 42),
-        accent = Color3.fromRGB(235, 128, 52), switchOff = Color3.fromRGB(76, 62, 46),
-        text = Color3.fromRGB(252, 243, 234), muted = Color3.fromRGB(160, 142, 124),
-        selected = Color3.fromRGB(120, 80, 42), option = Color3.fromRGB(43, 34, 26),
-    },
-    Indigo = {
-        panel = Color3.fromRGB(15, 15, 30), row = Color3.fromRGB(25, 25, 48),
-        rowHover = Color3.fromRGB(36, 36, 68), border = Color3.fromRGB(46, 46, 86),
-        accent = Color3.fromRGB(110, 110, 255), switchOff = Color3.fromRGB(52, 52, 92),
-        text = Color3.fromRGB(236, 236, 253), muted = Color3.fromRGB(128, 128, 170),
-        selected = Color3.fromRGB(56, 56, 128), option = Color3.fromRGB(28, 28, 54),
-    },
-    Aqua = {
-        panel = Color3.fromRGB(12, 21, 24), row = Color3.fromRGB(21, 35, 40),
-        rowHover = Color3.fromRGB(30, 50, 57), border = Color3.fromRGB(36, 60, 68),
-        accent = Color3.fromRGB(34, 194, 214), switchOff = Color3.fromRGB(44, 68, 76),
-        text = Color3.fromRGB(232, 248, 251), muted = Color3.fromRGB(112, 148, 158),
-        selected = Color3.fromRGB(36, 92, 106), option = Color3.fromRGB(25, 40, 46),
-    },
-    Lime = {
-        panel = Color3.fromRGB(17, 22, 13), row = Color3.fromRGB(28, 37, 21),
-        rowHover = Color3.fromRGB(40, 53, 30), border = Color3.fromRGB(50, 66, 37),
-        accent = Color3.fromRGB(140, 210, 60), switchOff = Color3.fromRGB(58, 74, 43),
-        text = Color3.fromRGB(243, 251, 234), muted = Color3.fromRGB(130, 152, 110),
-        selected = Color3.fromRGB(70, 100, 36), option = Color3.fromRGB(31, 41, 24),
-    },
-    Sunset = {
-        panel = Color3.fromRGB(26, 16, 16), row = Color3.fromRGB(42, 26, 25),
-        rowHover = Color3.fromRGB(60, 37, 35), border = Color3.fromRGB(78, 48, 45),
-        accent = Color3.fromRGB(255, 112, 80), switchOff = Color3.fromRGB(84, 54, 50),
-        text = Color3.fromRGB(255, 240, 234), muted = Color3.fromRGB(170, 130, 122),
-        selected = Color3.fromRGB(132, 62, 48), option = Color3.fromRGB(47, 30, 29),
-    },
-    Rose = {
-        panel = Color3.fromRGB(25, 15, 22), row = Color3.fromRGB(39, 25, 34),
-        rowHover = Color3.fromRGB(55, 35, 48), border = Color3.fromRGB(72, 45, 62),
-        accent = Color3.fromRGB(240, 98, 172), switchOff = Color3.fromRGB(78, 50, 68),
-        text = Color3.fromRGB(252, 238, 246), muted = Color3.fromRGB(162, 126, 148),
-        selected = Color3.fromRGB(122, 52, 92), option = Color3.fromRGB(44, 29, 39),
-    },
-    Mono = {
-        panel = Color3.fromRGB(12, 12, 12), row = Color3.fromRGB(22, 22, 22),
-        rowHover = Color3.fromRGB(34, 34, 34), border = Color3.fromRGB(46, 46, 46),
-        accent = Color3.fromRGB(150, 150, 158), switchOff = Color3.fromRGB(58, 58, 60),
-        text = Color3.fromRGB(245, 245, 247), muted = Color3.fromRGB(130, 130, 134),
-        selected = Color3.fromRGB(88, 88, 92), option = Color3.fromRGB(26, 26, 26),
-    },
-    Midnight = {
-        panel = Color3.fromRGB(15, 18, 26),
-        row = Color3.fromRGB(25, 30, 42),
-        rowHover = Color3.fromRGB(36, 43, 60),
-        border = Color3.fromRGB(46, 55, 76),
-        switchOff = Color3.fromRGB(52, 62, 84),
-        text = Color3.fromRGB(233, 237, 245),
-        muted = Color3.fromRGB(140, 149, 168),
-        selected = Color3.fromRGB(47, 69, 122),
-        option = Color3.fromRGB(30, 36, 48),
-        accent = Color3.fromRGB(95, 162, 250),
-        toggle = Color3.fromRGB(70, 135, 220),
-        slider = Color3.fromRGB(128, 153, 255),
-        section = Color3.fromRGB(178, 222, 255),
-        glow = Color3.fromRGB(95, 162, 250),
-        pill = Color3.fromRGB(66, 124, 200),
-        bg1 = Color3.fromRGB(75, 151, 250),
-        bg2 = Color3.fromRGB(75, 81, 250),
-    },
-    Forest = {
-        panel = Color3.fromRGB(17, 26, 21),
-        row = Color3.fromRGB(28, 42, 35),
-        rowHover = Color3.fromRGB(40, 60, 50),
-        border = Color3.fromRGB(50, 76, 64),
-        switchOff = Color3.fromRGB(57, 84, 71),
-        text = Color3.fromRGB(235, 245, 240),
-        muted = Color3.fromRGB(144, 168, 157),
-        selected = Color3.fromRGB(54, 122, 90),
-        option = Color3.fromRGB(33, 48, 41),
-        accent = Color3.fromRGB(91, 217, 150),
-        toggle = Color3.fromRGB(69, 191, 126),
-        slider = Color3.fromRGB(120, 222, 195),
-        section = Color3.fromRGB(164, 222, 197),
-        glow = Color3.fromRGB(91, 217, 150),
-        pill = Color3.fromRGB(64, 173, 115),
-        bg1 = Color3.fromRGB(65, 217, 136),
-        bg2 = Color3.fromRGB(65, 217, 207),
-    },
-    Ember = {
-        panel = Color3.fromRGB(26, 19, 15),
-        row = Color3.fromRGB(42, 32, 25),
-        rowHover = Color3.fromRGB(60, 46, 36),
-        border = Color3.fromRGB(76, 58, 46),
-        switchOff = Color3.fromRGB(84, 65, 52),
-        text = Color3.fromRGB(245, 238, 233),
-        muted = Color3.fromRGB(168, 151, 140),
-        selected = Color3.fromRGB(122, 77, 47),
-        option = Color3.fromRGB(48, 37, 30),
-        accent = Color3.fromRGB(250, 145, 65),
-        toggle = Color3.fromRGB(220, 120, 44),
-        slider = Color3.fromRGB(255, 202, 97),
-        section = Color3.fromRGB(255, 212, 148),
-        glow = Color3.fromRGB(250, 145, 65),
-        pill = Color3.fromRGB(200, 110, 42),
-        bg1 = Color3.fromRGB(250, 145, 65),
-        bg2 = Color3.fromRGB(250, 213, 65),
-    },
-    Orchid = {
-        panel = Color3.fromRGB(22, 16, 26),
-        row = Color3.fromRGB(37, 26, 42),
-        rowHover = Color3.fromRGB(52, 37, 60),
-        border = Color3.fromRGB(67, 47, 76),
-        switchOff = Color3.fromRGB(74, 54, 84),
-        text = Color3.fromRGB(241, 234, 245),
-        muted = Color3.fromRGB(159, 141, 168),
-        selected = Color3.fromRGB(98, 49, 122),
-        option = Color3.fromRGB(43, 31, 48),
-        accent = Color3.fromRGB(213, 112, 250),
-        toggle = Color3.fromRGB(184, 86, 220),
-        slider = Color3.fromRGB(255, 145, 229),
-        section = Color3.fromRGB(232, 191, 255),
-        glow = Color3.fromRGB(213, 112, 250),
-        pill = Color3.fromRGB(168, 80, 200),
-        bg1 = Color3.fromRGB(203, 75, 250),
-        bg2 = Color3.fromRGB(250, 75, 197),
-    },
-    Glacier = {
-        panel = Color3.fromRGB(17, 23, 26),
-        row = Color3.fromRGB(28, 37, 42),
-        rowHover = Color3.fromRGB(40, 53, 60),
-        border = Color3.fromRGB(50, 68, 76),
-        switchOff = Color3.fromRGB(57, 75, 84),
-        text = Color3.fromRGB(235, 241, 245),
-        muted = Color3.fromRGB(144, 160, 168),
-        selected = Color3.fromRGB(54, 100, 122),
-        option = Color3.fromRGB(33, 43, 48),
-        accent = Color3.fromRGB(120, 211, 250),
-        toggle = Color3.fromRGB(92, 182, 220),
-        slider = Color3.fromRGB(153, 184, 255),
-        section = Color3.fromRGB(191, 242, 255),
-        glow = Color3.fromRGB(120, 211, 250),
-        pill = Color3.fromRGB(86, 166, 200),
-        bg1 = Color3.fromRGB(75, 197, 250),
-        bg2 = Color3.fromRGB(75, 110, 250),
-    },
-    Mocha = {
-        panel = Color3.fromRGB(26, 22, 19),
-        row = Color3.fromRGB(42, 36, 31),
-        rowHover = Color3.fromRGB(60, 52, 44),
-        border = Color3.fromRGB(76, 66, 57),
-        switchOff = Color3.fromRGB(84, 73, 63),
-        text = Color3.fromRGB(245, 241, 237),
-        muted = Color3.fromRGB(168, 158, 150),
-        selected = Color3.fromRGB(122, 91, 64),
-        option = Color3.fromRGB(48, 42, 36),
-        accent = Color3.fromRGB(214, 172, 124),
-        toggle = Color3.fromRGB(188, 146, 98),
-        slider = Color3.fromRGB(219, 200, 154),
-        section = Color3.fromRGB(219, 199, 164),
-        glow = Color3.fromRGB(214, 172, 124),
-        pill = Color3.fromRGB(171, 134, 91),
-        bg1 = Color3.fromRGB(214, 144, 64),
-        bg2 = Color3.fromRGB(214, 184, 64),
-    },
-    Teal = {
-        panel = Color3.fromRGB(16, 26, 25),
-        row = Color3.fromRGB(26, 42, 42),
-        rowHover = Color3.fromRGB(37, 60, 59),
-        border = Color3.fromRGB(47, 76, 76),
-        switchOff = Color3.fromRGB(54, 84, 83),
-        text = Color3.fromRGB(234, 245, 244),
-        muted = Color3.fromRGB(141, 168, 167),
-        selected = Color3.fromRGB(49, 122, 120),
-        option = Color3.fromRGB(31, 48, 48),
-        accent = Color3.fromRGB(46, 209, 193),
-        toggle = Color3.fromRGB(29, 184, 169),
-        slider = Color3.fromRGB(73, 191, 214),
-        section = Color3.fromRGB(116, 214, 214),
-        glow = Color3.fromRGB(46, 209, 193),
-        pill = Color3.fromRGB(28, 167, 153),
-        bg1 = Color3.fromRGB(46, 209, 193),
-        bg2 = Color3.fromRGB(46, 155, 209),
-    },
-    Wine = {
-        panel = Color3.fromRGB(26, 15, 18),
-        row = Color3.fromRGB(42, 25, 29),
-        rowHover = Color3.fromRGB(60, 36, 42),
-        border = Color3.fromRGB(76, 46, 53),
-        switchOff = Color3.fromRGB(84, 52, 60),
-        text = Color3.fromRGB(245, 233, 236),
-        muted = Color3.fromRGB(168, 140, 147),
-        selected = Color3.fromRGB(122, 47, 64),
-        option = Color3.fromRGB(48, 30, 34),
-        accent = Color3.fromRGB(245, 103, 131),
-        toggle = Color3.fromRGB(215, 78, 105),
-        slider = Color3.fromRGB(250, 139, 135),
-        section = Color3.fromRGB(250, 185, 202),
-        glow = Color3.fromRGB(245, 103, 131),
-        pill = Color3.fromRGB(196, 72, 97),
-        bg1 = Color3.fromRGB(245, 73, 108),
-        bg2 = Color3.fromRGB(245, 96, 73),
-    },
-    Gold = {
-        panel = Color3.fromRGB(26, 23, 18),
-        row = Color3.fromRGB(42, 38, 30),
-        rowHover = Color3.fromRGB(60, 54, 43),
-        border = Color3.fromRGB(76, 69, 55),
-        switchOff = Color3.fromRGB(84, 77, 62),
-        text = Color3.fromRGB(245, 242, 237),
-        muted = Color3.fromRGB(168, 162, 149),
-        selected = Color3.fromRGB(122, 102, 61),
-        option = Color3.fromRGB(48, 44, 36),
-        accent = Color3.fromRGB(240, 195, 91),
-        toggle = Color3.fromRGB(211, 168, 67),
-        slider = Color3.fromRGB(245, 228, 122),
-        section = Color3.fromRGB(245, 228, 171),
-        glow = Color3.fromRGB(240, 195, 91),
-        pill = Color3.fromRGB(192, 153, 63),
-        bg1 = Color3.fromRGB(240, 189, 72),
-        bg2 = Color3.fromRGB(240, 240, 72),
-    },
-    Twilight = {
-        panel = Color3.fromRGB(17, 16, 26),
-        row = Color3.fromRGB(28, 26, 42),
-        rowHover = Color3.fromRGB(39, 37, 60),
-        border = Color3.fromRGB(50, 47, 76),
-        switchOff = Color3.fromRGB(57, 54, 84),
-        text = Color3.fromRGB(235, 234, 245),
-        muted = Color3.fromRGB(144, 141, 168),
-        selected = Color3.fromRGB(56, 49, 122),
-        option = Color3.fromRGB(33, 31, 48),
-        accent = Color3.fromRGB(119, 119, 247),
-        toggle = Color3.fromRGB(91, 91, 218),
-        slider = Color3.fromRGB(202, 151, 252),
-        section = Color3.fromRGB(189, 196, 252),
-        glow = Color3.fromRGB(119, 119, 247),
-        pill = Color3.fromRGB(85, 85, 198),
-        bg1 = Color3.fromRGB(74, 74, 247),
-        bg2 = Color3.fromRGB(161, 74, 247),
+        panel = Color3.fromRGB(6, 6, 8), row = Color3.fromRGB(14, 14, 17),
+        rowHover = Color3.fromRGB(23, 23, 27), border = Color3.fromRGB(30, 30, 36),
+        accent = Color3.fromRGB(126, 128, 140), switchOff = Color3.fromRGB(38, 38, 44),
+        text = Color3.fromRGB(238, 238, 242), muted = Color3.fromRGB(112, 112, 122),
+        selected = Color3.fromRGB(60, 61, 72), option = Color3.fromRGB(17, 17, 21),
     },
     -- Discord-style: neutral dark grey with a blurple accent.
     Blurple = {
@@ -1157,45 +851,252 @@ uiState.themes = {
         selected = Color3.fromRGB(76, 80, 138),
         option = Color3.fromRGB(36, 37, 41),
         accent = Color3.fromRGB(88, 101, 242),
-        bg1 = Color3.fromRGB(62, 64, 71),
-        bg2 = Color3.fromRGB(62, 64, 71),
     },
 }
-uiState.textSoften = 0.25
+-- Luminancja wg WCAG (sRGB -> linear): 0 = czarny, 1 = bialy.
+function uiState.luminance(color)
+    local function channel(c)
+        if c <= 0.04045 then
+            return c / 12.92
+        end
+        return ((c + 0.055) / 1.055) ^ 2.4
+    end
+    return 0.2126 * channel(color.R)
+        + 0.7152 * channel(color.G)
+        + 0.0722 * channel(color.B)
+end
+function uiState.contrastRatio(a, b)
+    local la, lb = uiState.luminance(a), uiState.luminance(b)
+    if la < lb then
+        la, lb = lb, la
+    end
+    return (la + 0.05) / (lb + 0.05)
+end
+-- Automatyczny kontrast: wybieramy ten z dwoch tekstow (jasny/ciemny),
+-- ktory ma realnie lepszy wspolczynnik kontrastu z tlem.
+function uiState.contrastText(background)
+    local light = Color3.fromRGB(245, 245, 248)
+    local dark = Color3.fromRGB(24, 24, 28)
+    if uiState.contrastRatio(background, light)
+        >= uiState.contrastRatio(background, dark)
+    then
+        return light
+    end
+    return dark
+end
+uiState.themes.Mauve = uiState.fillThemeRoles({
+    panel = Color3.fromRGB(25, 22, 25),
+    row = Color3.fromRGB(41, 37, 41),
+    rowHover = Color3.fromRGB(59, 53, 59),
+    border = Color3.fromRGB(75, 67, 74),
+    accent = Color3.fromRGB(193, 134, 186),
+    switchOff = Color3.fromRGB(83, 74, 82),
+    text = Color3.fromRGB(236, 232, 236),
+    muted = Color3.fromRGB(158, 146, 156),
+    selected = Color3.fromRGB(122, 54, 107),
+    option = Color3.fromRGB(48, 43, 47),
+})
+-- Midnight: granatowe tlo + błękitny akcent.
+uiState.themes.Midnight = uiState.fillThemeRoles({
+    panel = Color3.fromRGB(10, 14, 28),
+    row = Color3.fromRGB(18, 24, 44),
+    rowHover = Color3.fromRGB(27, 36, 63),
+    border = Color3.fromRGB(36, 48, 84),
+    accent = Color3.fromRGB(86, 156, 255),
+    toggle = Color3.fromRGB(86, 156, 255),
+    slider = Color3.fromRGB(122, 124, 255),
+    section = Color3.fromRGB(110, 190, 255),
+    pill = Color3.fromRGB(86, 156, 255),
+    switchOff = Color3.fromRGB(44, 56, 92),
+    text = Color3.fromRGB(232, 239, 255),
+    muted = Color3.fromRGB(128, 148, 190),
+    selected = Color3.fromRGB(36, 66, 124),
+    option = Color3.fromRGB(22, 29, 52),
+})
+-- Ocean: morska zielen i turkus.
+uiState.themes.Ocean = uiState.fillThemeRoles({
+    panel = Color3.fromRGB(8, 20, 22),
+    row = Color3.fromRGB(15, 34, 37),
+    rowHover = Color3.fromRGB(22, 49, 53),
+    border = Color3.fromRGB(32, 66, 70),
+    accent = Color3.fromRGB(56, 200, 190),
+    toggle = Color3.fromRGB(56, 200, 190),
+    slider = Color3.fromRGB(70, 150, 240),
+    section = Color3.fromRGB(80, 220, 200),
+    pill = Color3.fromRGB(56, 200, 190),
+    switchOff = Color3.fromRGB(40, 74, 78),
+    text = Color3.fromRGB(228, 246, 244),
+    muted = Color3.fromRGB(124, 164, 164),
+    selected = Color3.fromRGB(24, 88, 86),
+    option = Color3.fromRGB(18, 41, 44),
+})
+-- Emerald: szmaragdowa zielen.
+uiState.themes.Emerald = uiState.fillThemeRoles({
+    panel = Color3.fromRGB(8, 18, 13),
+    row = Color3.fromRGB(15, 33, 24),
+    rowHover = Color3.fromRGB(22, 48, 35),
+    border = Color3.fromRGB(32, 68, 50),
+    accent = Color3.fromRGB(64, 200, 120),
+    toggle = Color3.fromRGB(64, 200, 120),
+    slider = Color3.fromRGB(150, 210, 80),
+    section = Color3.fromRGB(90, 220, 160),
+    pill = Color3.fromRGB(64, 200, 120),
+    switchOff = Color3.fromRGB(42, 78, 58),
+    text = Color3.fromRGB(230, 247, 238),
+    muted = Color3.fromRGB(124, 160, 140),
+    selected = Color3.fromRGB(24, 92, 56),
+    option = Color3.fromRGB(17, 40, 28),
+})
+-- Crimson: czerwien i roz.
+uiState.themes.Crimson = uiState.fillThemeRoles({
+    panel = Color3.fromRGB(22, 9, 12),
+    row = Color3.fromRGB(40, 16, 20),
+    rowHover = Color3.fromRGB(58, 24, 30),
+    border = Color3.fromRGB(84, 36, 44),
+    accent = Color3.fromRGB(240, 72, 92),
+    toggle = Color3.fromRGB(240, 72, 92),
+    slider = Color3.fromRGB(255, 130, 90),
+    section = Color3.fromRGB(250, 100, 120),
+    pill = Color3.fromRGB(240, 72, 92),
+    switchOff = Color3.fromRGB(95, 48, 55),
+    text = Color3.fromRGB(250, 233, 235),
+    muted = Color3.fromRGB(180, 124, 134),
+    selected = Color3.fromRGB(128, 32, 48),
+    option = Color3.fromRGB(50, 20, 25),
+})
+-- Amber: cieply bursztyn i zloto.
+uiState.themes.Amber = uiState.fillThemeRoles({
+    panel = Color3.fromRGB(22, 16, 9),
+    row = Color3.fromRGB(40, 29, 16),
+    rowHover = Color3.fromRGB(58, 42, 24),
+    border = Color3.fromRGB(84, 62, 35),
+    accent = Color3.fromRGB(245, 166, 66),
+    toggle = Color3.fromRGB(245, 166, 66),
+    slider = Color3.fromRGB(250, 110, 70),
+    section = Color3.fromRGB(250, 200, 90),
+    pill = Color3.fromRGB(245, 166, 66),
+    switchOff = Color3.fromRGB(96, 72, 46),
+    text = Color3.fromRGB(252, 240, 226),
+    muted = Color3.fromRGB(186, 156, 120),
+    selected = Color3.fromRGB(130, 82, 28),
+    option = Color3.fromRGB(50, 36, 20),
+})
+-- Violet: gleboki fiolet.
+uiState.themes.Violet = uiState.fillThemeRoles({
+    panel = Color3.fromRGB(15, 11, 26),
+    row = Color3.fromRGB(28, 21, 47),
+    rowHover = Color3.fromRGB(40, 30, 67),
+    border = Color3.fromRGB(62, 48, 98),
+    accent = Color3.fromRGB(155, 116, 255),
+    toggle = Color3.fromRGB(155, 116, 255),
+    slider = Color3.fromRGB(105, 160, 255),
+    section = Color3.fromRGB(180, 140, 255),
+    pill = Color3.fromRGB(155, 116, 255),
+    switchOff = Color3.fromRGB(74, 58, 112),
+    text = Color3.fromRGB(240, 235, 255),
+    muted = Color3.fromRGB(154, 140, 190),
+    selected = Color3.fromRGB(86, 58, 160),
+    option = Color3.fromRGB(34, 26, 58),
+})
+-- Rose: roz i pudrowy roz.
+uiState.themes.Rose = uiState.fillThemeRoles({
+    panel = Color3.fromRGB(22, 10, 18),
+    row = Color3.fromRGB(40, 18, 32),
+    rowHover = Color3.fromRGB(58, 27, 46),
+    border = Color3.fromRGB(84, 40, 66),
+    accent = Color3.fromRGB(245, 110, 170),
+    toggle = Color3.fromRGB(245, 110, 170),
+    slider = Color3.fromRGB(255, 150, 120),
+    section = Color3.fromRGB(250, 140, 190),
+    pill = Color3.fromRGB(245, 110, 170),
+    switchOff = Color3.fromRGB(95, 52, 76),
+    text = Color3.fromRGB(252, 234, 243),
+    muted = Color3.fromRGB(184, 134, 160),
+    selected = Color3.fromRGB(130, 42, 86),
+    option = Color3.fromRGB(50, 23, 40),
+})
+uiState.textSoften = 0
 for _, palette in pairs(uiState.themes) do
+    local textLum = uiState.luminance(palette.text)
+    local panelLum = uiState.luminance(palette.panel)
+    if math.abs(textLum - panelLum) < 0.35 then
+        palette.text = uiState.contrastText(palette.panel)
+    end
     palette.text = palette.text:Lerp(palette.muted, uiState.textSoften)
 end
-function uiState.buildCustomTheme(accent)
-    local h, s, v = accent:ToHSV()
-    s = math.clamp(s, 0, 1)
-    if v < 0.30 then
-        v = 0.30
-        accent = Color3.fromHSV(h, s, v)
-    end
-    local bgS = 0.38 * s
-    local function tone(sat, val)
-        return Color3.fromHSV(h, math.clamp(sat, 0, 1), val)
-    end
-    return uiState.fillThemeRoles({
-        panel = tone(bgS, 0.10),
-        row = tone(bgS, 0.165),
-        rowHover = tone(bgS, 0.235),
-        border = tone(bgS, 0.30),
-        accent = accent,
-        switchOff = tone(bgS, 0.33),
-        text = tone(0.10 * s, 0.84),         muted = tone(0.40 * s, 0.62),
-        selected = tone(0.45 + 0.35 * s, 0.48),
-        option = tone(bgS * 0.95, 0.19),
-    })
-end
-table.insert(uiState.themeOrder, "Mauve")
-uiState.themes.Mauve = uiState.buildCustomTheme(Color3.fromRGB(193, 134, 186))
-table.insert(uiState.themeOrder, "Custom")
-uiState.themes.Custom = uiState.buildCustomTheme(
-    uiState.customThemeColor or Color3.fromRGB(160, 110, 255)
-)
 if not uiState.themes[uiState.themeName] then
-    uiState.themeName = "Violet"
+uiState.themeName = "Graphite"
+end
+-- Gradient tla glownego panelu (na skos: lewy gorny rog -> prawy dolny,
+-- dzieki czemu kolory roznia sie takze na bokach panelu). Klucz = nazwa motywu.
+-- Motyw bez wlasnego wpisu dostaje gradient wyliczony z panelu i akcentu.
+uiState.panelGradientAngle = 135
+uiState.panelGradients = {
+    Graphite = {
+        top = Color3.fromRGB(20, 20, 25),
+        mid = Color3.fromRGB(8, 8, 11),
+        bottom = Color3.fromRGB(3, 3, 5),
+    },
+    Blurple = {
+        top = Color3.fromRGB(44, 46, 62),
+        mid = Color3.fromRGB(29, 30, 38),
+        bottom = Color3.fromRGB(17, 18, 28),
+    },
+    Mauve = {
+        top = Color3.fromRGB(42, 33, 43),
+        mid = Color3.fromRGB(24, 21, 25),
+        bottom = Color3.fromRGB(16, 13, 18),
+    },
+    Midnight = {
+        top = Color3.fromRGB(24, 38, 74),
+        mid = Color3.fromRGB(10, 14, 30),
+        bottom = Color3.fromRGB(4, 6, 15),
+    },
+    Ocean = {
+        top = Color3.fromRGB(18, 52, 52),
+        mid = Color3.fromRGB(8, 21, 24),
+        bottom = Color3.fromRGB(3, 9, 11),
+    },
+    Emerald = {
+        top = Color3.fromRGB(17, 50, 31),
+        mid = Color3.fromRGB(8, 19, 14),
+        bottom = Color3.fromRGB(3, 8, 6),
+    },
+    Crimson = {
+        top = Color3.fromRGB(68, 22, 32),
+        mid = Color3.fromRGB(24, 10, 14),
+        bottom = Color3.fromRGB(11, 4, 7),
+    },
+    Amber = {
+        top = Color3.fromRGB(66, 42, 18),
+        mid = Color3.fromRGB(24, 17, 10),
+        bottom = Color3.fromRGB(11, 8, 4),
+    },
+    Violet = {
+        top = Color3.fromRGB(46, 33, 86),
+        mid = Color3.fromRGB(16, 11, 29),
+        bottom = Color3.fromRGB(7, 5, 14),
+    },
+    Rose = {
+        top = Color3.fromRGB(68, 26, 50),
+        mid = Color3.fromRGB(24, 11, 19),
+        bottom = Color3.fromRGB(11, 5, 9),
+    },
+}
+function uiState.getPanelGradient(name)
+    name = name or uiState.themeName
+    local g = uiState.panelGradients[name]
+    if g then
+        return g
+    end
+    local palette = uiState.themes[name] or uiState.themes[uiState.themeName] or COLORS
+    local base = palette.panel or COLORS.panel
+    local accent = palette.accent or COLORS.accent
+    return {
+        top = base:Lerp(accent, 0.18):Lerp(Color3.new(1, 1, 1), 0.06),
+        mid = base,
+        bottom = base:Lerp(Color3.new(0, 0, 0), 0.45):Lerp(accent, 0.06),
+    }
 end
 for _, palette in pairs(uiState.themes) do
     uiState.fillThemeRoles(palette)
@@ -1222,6 +1123,9 @@ function uiState.applyTheme(name, force)
         COLORS[key] = newColor
     end
     uiState.themeName = name
+    -- Tekst aktywnej zakladki lezy na ciemnym pillu, nie na akcencie,
+    -- wiec kontrast liczymy od tla panelu (nie od jaskrawego accentu).
+    uiState.tabActiveText = uiState.contrastText(COLORS.panel)
     local function remap(color)
         for i = 1, #map do
             local old = map[i][1]
@@ -1529,11 +1433,9 @@ local function addPressEffect(button)
         end
     end)
 end
-function uiState.attachTooltip()
-end
-uiState.contentWidth = 330
-uiState.sidebarW = 150
-uiState.sidebarColW = 52
+uiState.contentWidth = 440
+uiState.sidebarW = 190
+uiState.sidebarColW = 56
 uiState.panelWidth = uiState.contentWidth + uiState.sidebarW
 function uiState.frameWidth()
     return uiState.contentWidth
@@ -1542,9 +1444,9 @@ end
 uiState.panelH = (function()
     local camera = workspace.CurrentCamera
     local viewportH = camera and camera.ViewportSize.Y or 1080
-    return math.clamp(math.floor(viewportH - 300), 340, 380)
+    return math.clamp(math.floor(viewportH - 280), 420, 505)
 end)()
-uiState.statsH = 24
+uiState.statsH = 26
 uiState.panelH += uiState.statsH
 local frame = Instance.new("Frame")
 frame.Name = "Panel"
@@ -1560,11 +1462,28 @@ if uiState.panelX and uiState.panelY then
 else
     frame.Position = UDim2.new(0, 12, 0.5, -math.floor(uiState.panelH / 2))
 end
-frame.BackgroundColor3 = COLORS.panel
+-- Tlo panelu jest biale, a wlasciwe barwy nadaje mu UIGradient (PanelGradient).
+-- Dzieki temu gradient dziala z kazdym motywem, a uiOpacity dalej dziala bez zmian.
+frame.BackgroundColor3 = Color3.new(1, 1, 1)
 frame.BorderSizePixel = 0
 frame.ZIndex = 2
+frame:SetAttribute("NoTheme", true)
 frame.Parent = gui
 addCorner(frame, 12)
+do
+    local panelGradient = Instance.new("UIGradient")
+    panelGradient.Name = "PanelGradient"
+    panelGradient.Rotation = uiState.panelGradientAngle
+    panelGradient.Parent = frame
+    uiState.panelGradient = panelGradient
+end
+pcall(function()
+    frame:SetAttribute("Author", "dice")
+    local mark = Instance.new("StringValue")
+    mark.Name = "MadeByDice"
+    mark.Value = "made by dice"
+    mark.Parent = frame
+end)
 do
         local shadowLayers = {}
     for i = 1, 3 do
@@ -1601,7 +1520,7 @@ do
         local logoRing = Instance.new("Frame")
     logoRing.Name = "LogoRing"
     logoRing.AnchorPoint = Vector2.new(0.5, 0.5)
-    logoRing.Position = UDim2.new(0, 22, 0, 18)
+    logoRing.Position = UDim2.new(0, 20, 0, 16)
     logoRing.Size = UDim2.fromOffset(22, 22)
     logoRing.BackgroundTransparency = 1
     logoRing.BorderSizePixel = 0
@@ -1620,135 +1539,54 @@ do
     logoImage.ZIndex = 5
     logoImage:SetAttribute("NoTheme", true)
     logoImage.Parent = logoRing
+    local logoCorner = Instance.new("UICorner")
+    logoCorner.CornerRadius = UDim.new(0, 6)
+    logoCorner.Parent = logoImage
+    uiState.logoImage = logoImage
 end
 local stroke = Instance.new("UIStroke")
-stroke.Color = COLORS.border
+stroke.Name = "PanelOutline"
+stroke.Color = Color3.new(1, 1, 1)
 stroke.Thickness = 1
+-- Przezroczystosc zalatwia gradient outline'u (mnozy sie przez te wartosc).
+stroke.Transparency = 0
 stroke.Parent = frame
-onRepaint(function()
-    frame.BackgroundColor3 = COLORS.panel
-    stroke.Color = COLORS.border
-end)
 do
-    local GLOW_LAYERS = 4
-    local glowLayers = {}
-    for i = 1, GLOW_LAYERS do
-        local layer = Instance.new("Frame")
-        layer.Name = "Shadow" .. (10 + i)
-        layer.BackgroundColor3 = COLORS.glow
-        layer.BackgroundTransparency = 0.93 + i * 0.015         layer.BorderSizePixel = 0
-        layer.Active = false
-        layer.ZIndex = 1
-        layer:SetAttribute("NoTheme", true)
-        layer.Parent = gui
-        local layerCorner = Instance.new("UICorner")
-        layerCorner.CornerRadius = UDim.new(0, math.floor(12 * uiState.cornerScale + 0.5) + i * 2)
-        layerCorner.Parent = layer
-        glowLayers[i] = layer
-    end
-    local function syncGlow()
-        for i, layer in ipairs(glowLayers) do
-            local grow = i * 2
-            layer.Visible = frame.Visible and uiState.uiGlow
-            layer.Size = UDim2.new(
-                frame.Size.X.Scale, frame.Size.X.Offset + grow * 2,
-                frame.Size.Y.Scale, frame.Size.Y.Offset + grow * 2
-            )
-            layer.Position = UDim2.new(
-                frame.Position.X.Scale, frame.Position.X.Offset - grow,
-                frame.Position.Y.Scale, frame.Position.Y.Offset - grow
-            )
+    -- Outline podaza za gradientem tla: jest tylko troche jasniejszy od panelu
+    -- i polprzezroczysty, wiec nie odcina sie tak mocno jak stary COLORS.border.
+    local outlineGradient = Instance.new("UIGradient")
+    outlineGradient.Name = "OutlineGradient"
+    outlineGradient.Rotation = uiState.panelGradientAngle
+    outlineGradient.Parent = stroke
+    uiState.panelOutlineGradient = outlineGradient
+    function uiState.paintPanelGradient()
+        local g = uiState.getPanelGradient()
+        local white = Color3.new(1, 1, 1)
+        local function lift(c)
+            return c:Lerp(white, 0.16)
         end
-    end
-    frame:GetPropertyChangedSignal("Position"):Connect(syncGlow)
-    frame:GetPropertyChangedSignal("Size"):Connect(syncGlow)
-    frame:GetPropertyChangedSignal("Visible"):Connect(syncGlow)
-    syncGlow()
-    onRepaint(function()
-        for _, layer in ipairs(glowLayers) do
-            layer.BackgroundColor3 = COLORS.glow
-        end
-    end)
-    function uiState.setUiGlow(on)
-        uiState.uiGlow = on and true or false
-        syncGlow()
-    end
-end
-do
-        local ANGLE = 135              local HUE_SHIFT = 0.07         local ALPHA_START = 0.72       local ALPHA_END = 0.90                     local VALUE_START = 0.58       local VALUE_END = 0.40         local SAT_MIN = 0.65           local GREY_START = 0.30        local GREY_END = 0.20                      local LUM_CAP_START = 0.29
-    local LUM_CAP_END = 0.22
-    local CORNER_RADIUS = math.floor(12 * uiState.cornerScale + 0.5)
-    local container = Instance.new("Frame")
-    container.Name = "AnimatedBackground"     container.Size = UDim2.fromScale(1, 1)
-    container.BackgroundColor3 = Color3.new(1, 1, 1)     container.BackgroundTransparency = 0
-    container.BorderSizePixel = 0
-    container.Active = false
-    container.ZIndex = 2
-    container.Parent = frame
-    container:SetAttribute("NoTheme", true)
-        local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, CORNER_RADIUS)
-    corner.Parent = container
-    local gradient = Instance.new("UIGradient")
-    gradient.Rotation = ANGLE
-    function uiState.applyGradientPower()
-        local power = uiState.gradientPower or 1
-        local function scaled(alpha)
-            return math.clamp(1 - (1 - alpha) * power, 0, 1)
-        end
-        gradient.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, scaled(ALPHA_START)),
-            NumberSequenceKeypoint.new(1, scaled(ALPHA_END)),
+        uiState.panelGradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, g.top),
+            ColorSequenceKeypoint.new(0.5, g.mid),
+            ColorSequenceKeypoint.new(1, g.bottom),
         })
+        outlineGradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, lift(g.top)),
+            ColorSequenceKeypoint.new(0.5, lift(g.mid)),
+            ColorSequenceKeypoint.new(1, lift(g.bottom)),
+        })
+        outlineGradient.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.40),
+            NumberSequenceKeypoint.new(0.5, 0.50),
+            NumberSequenceKeypoint.new(1, 0.60),
+        })
+        stroke.Color = white
     end
-    uiState.applyGradientPower()
-    gradient.Parent = container
-            local function capLuminance(color, cap)
-        local lum = 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B
-        if lum <= cap then
-            return color
-        end
-        local k = cap / lum
-        return Color3.new(color.R * k, color.G * k, color.B * k)
-    end
-    local function paintGradient()
-        local h, s = COLORS.bg1:ToHSV()
-        local colorful = s > 0.15         local shift = colorful and HUE_SHIFT or 0
-        local sat = colorful and math.clamp(s * 1.15, SAT_MIN, 1) or 0
-        local h2, sat2 = (h + shift) % 1, sat
-        if COLORS.bg2 ~= COLORS.bg1 then
-            local otherH, otherS = COLORS.bg2:ToHSV()
-            h2, sat2 = otherH, math.clamp(otherS * 1.15, SAT_MIN, 1)
-        end
-        local first = capLuminance(
-            Color3.fromHSV(h, sat, colorful and VALUE_START or GREY_START),
-            LUM_CAP_START
-        )
-        local second = capLuminance(
-            Color3.fromHSV(h2, sat2, colorful and VALUE_END or GREY_END),
-            LUM_CAP_END
-        )
-        gradient.Color = ColorSequence.new(first, second)
-    end
-    paintGradient()
-    onRepaint(paintGradient)
-        function uiState.getPanelGradientColor()
-        return gradient.Color
-    end
-    local minimized = false
-    local function refresh()
-                container.Visible = uiState.animatedBg and not minimized
-    end
-    function uiState.setAnimatedBg(on)
-        uiState.animatedBg = on and true or false
-        refresh()
-    end
-        function uiState.setAnimatedBgMinimized(state)
-        minimized = state and true or false
-        refresh()
-    end
-            function uiState.setAnimatedBgHidden(_state) end
-    refresh() end
+    uiState.paintPanelGradient()
+end
+onRepaint(function()
+    uiState.paintPanelGradient()
+end)
 do
     -- UI OPACITY (Settings > Theme)
     local function near(a, b)
@@ -1761,7 +1599,7 @@ do
         if not inst:IsA("GuiObject") then
             return false
         end
-        if inst == frame or inst.Name == "AnimatedBackground" then
+        if inst == frame then
             return true
         end
         local c = inst.BackgroundColor3
@@ -1789,6 +1627,21 @@ do
             pcall(process, inst, opacity)
         end
     end
+    function uiState.applyUiOpacityTree(root)
+        if not root or not root.Parent then
+            return
+        end
+        local opacity = uiState.uiOpacity or 1
+        handle(root, opacity)
+        for _, inst in ipairs(root:GetDescendants()) do
+            handle(inst, opacity)
+        end
+    end
+    function uiState.applyUiOpacityElement(inst)
+        if inst then
+            handle(inst, uiState.uiOpacity or 1)
+        end
+    end
     local function applyAll()
         local opacity = uiState.uiOpacity or 1
         handle(frame, opacity)
@@ -1798,8 +1651,15 @@ do
         for _, child in ipairs(gui:GetChildren()) do
             if child.Name:match("^Shadow[123]$") then
                 handle(child, opacity)
+            elseif child.Name:match("SettingsWindow$") then
+                -- popup panels ustawien (Aim, Highlight, Simon, POV, Leaderboard)
+                handle(child, opacity)
+                for _, inst in ipairs(child:GetDescendants()) do
+                    handle(inst, opacity)
+                end
             end
         end
+        uiState.applyUiOpacityTree(uiState.lbPanel)
     end
     local pending = false
     function uiState.applyUiOpacity()
@@ -1826,19 +1686,19 @@ do
 end
 local titleBar = Instance.new("Frame")
 titleBar.Name = "TitleBar"
-titleBar.Size = UDim2.new(1, 0, 0, 36)
+titleBar.Size = UDim2.new(1, 0, 0, 33)
 titleBar.BackgroundTransparency = 1
 titleBar.Active = true
 titleBar.ZIndex = 3
 titleBar.Parent = frame
-uiState.titleText = "ATROPINE"
+uiState.titleText = "Atropine"
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -140, 1, 0)
+titleLabel.Size = UDim2.new(1, -125, 1, 0)
 titleLabel.Position = UDim2.fromOffset(40, 0)
 titleLabel.BackgroundTransparency = 1
 titleLabel.Text = uiState.titleText
 titleLabel.FontFace = FontKit.Bold
-titleLabel.TextSize = 16
+titleLabel.TextSize = 14
 titleLabel.TextColor3 = COLORS.text
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.ZIndex = 4
@@ -1849,16 +1709,17 @@ discordLabel.AnchorPoint = Vector2.new(0, 0.5)
 discordLabel.Position = UDim2.new(0, 40 + math.max(titleLabel.TextBounds.X, 70) + 10, 0.5, 0)
 discordLabel.Size = UDim2.fromOffset(150, 16)
 discordLabel.BackgroundTransparency = 1
-discordLabel.Text = "dsc: gdiceroblox"
+discordLabel.Text = ""
+discordLabel.Visible = false
 discordLabel.FontFace = FontKit.Medium
-discordLabel.TextSize = 13
+discordLabel.TextSize = 12
 discordLabel.TextColor3 = COLORS.muted
 discordLabel.TextXAlignment = Enum.TextXAlignment.Left
 discordLabel.ZIndex = 4
 discordLabel.Parent = titleBar
 local divider = Instance.new("Frame")
 divider.Size = UDim2.new(1, -24, 0, 1)
-divider.Position = UDim2.fromOffset(12, 36)
+divider.Position = UDim2.fromOffset(12, 33)
 divider.BackgroundColor3 = COLORS.border
 divider.BorderSizePixel = 0
 divider.ZIndex = 3
@@ -1868,24 +1729,24 @@ onRepaint(function()
     titleLabel.TextColor3 = COLORS.text
     discordLabel.TextColor3 = COLORS.muted
 end)
-local activeTab = "Main"
+local activeTab = "Home"
 uiState.content = Instance.new("Frame")
 uiState.content.Name = "Content"
 uiState.content.AnchorPoint = Vector2.new(1, 0)
-uiState.content.Position = UDim2.new(1, 0, 0, 37)
-uiState.content.Size = UDim2.new(0, uiState.contentWidth, 1, -37 - uiState.statsH)
+uiState.content.Position = UDim2.new(1, 0, 0, 34)
+uiState.content.Size = UDim2.new(0, uiState.contentWidth, 1, -34 - uiState.statsH)
 uiState.content.BackgroundTransparency = 1
 uiState.content.ZIndex = 3
 uiState.content.Parent = frame
 local tabsRow = Instance.new("Frame")
 tabsRow.Name = "Sidebar"
-tabsRow.Position = UDim2.fromOffset(0, 37)
-tabsRow.Size = UDim2.new(0, uiState.sidebarCollapsed and uiState.sidebarColW or uiState.sidebarW, 1, -37 - uiState.statsH)
+tabsRow.Position = UDim2.fromOffset(0, 34)
+tabsRow.Size = UDim2.new(0, uiState.sidebarCollapsed and uiState.sidebarColW or uiState.sidebarW, 1, -34 - uiState.statsH)
 tabsRow.BackgroundTransparency = 1
 tabsRow.ClipsDescendants = true
 tabsRow.ZIndex = 3
 tabsRow.Parent = frame
-uiState.tabActiveText = Color3.fromRGB(255, 255, 255)
+uiState.tabActiveText = uiState.contrastText(COLORS.panel)
 -- Bottom status bar: time to next day (left) and match server (right).
 ;(function()
     local Workspace = game:GetService("Workspace")
@@ -1904,7 +1765,7 @@ uiState.tabActiveText = Color3.fromRGB(255, 255, 255)
         label.Size = width
         label.BackgroundTransparency = 1
         label.FontFace = FontKit.Medium
-        label.TextSize = 14
+        label.TextSize = 12
         label.TextColor3 = COLORS.muted
         label.TextXAlignment = alignment
         label.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1916,9 +1777,9 @@ uiState.tabActiveText = Color3.fromRGB(255, 255, 255)
     local dayLabel = makeLabel(UDim2.fromOffset(12, 1), UDim2.new(0.35, -12, 1, -1), Enum.TextXAlignment.Left)
     local timeLabel = makeLabel(UDim2.new(0.35, 0, 0, 1), UDim2.new(0.3, 0, 1, -1), Enum.TextXAlignment.Center)
     local serverLabel = makeLabel(UDim2.new(0.65, 0, 0, 1), UDim2.new(0.35, -12, 1, -1), Enum.TextXAlignment.Right)
-    dayLabel.Text = "Next Day (-) -"
-    timeLabel.Text = "Time: -"
-    serverLabel.Text = "Server: -"
+    dayLabel.Text = ""
+    timeLabel.Text = "Time: —"
+    serverLabel.Text = "Server: —"
 
     local function colored(title, value)
         return title .. ' <font color="#' .. COLORS.accent:ToHex() .. '"><b>' .. value .. '</b></font>'
@@ -1960,8 +1821,15 @@ uiState.tabActiveText = Color3.fromRGB(255, 255, 255)
     local function renderMain()
         local remaining = getTimeToNextDay()
         local matchDay = tonumber(getWorkspaceValue("MatchDay"))
-        local nextDay = matchDay and tostring(matchDay + 1) or "-"
-        local dayText = colored("Next Day (" .. nextDay .. ")", remaining and formatTime(remaining) or "-")
+        local dayText
+        if not matchDay and not remaining then
+            -- brak danych o dniu: nie pokazujemy "Next Day (-)"
+            dayText = ""
+        else
+            local nextDay = matchDay and tostring(matchDay + 1) or "—"
+            dayText = colored("Next Day (" .. nextDay .. ")",
+                remaining and formatTime(remaining) or "—")
+        end
         if dayText ~= lastDayText then
             lastDayText = dayText
             dayLabel.Text = dayText
@@ -1970,7 +1838,7 @@ uiState.tabActiveText = Color3.fromRGB(255, 255, 255)
     -- Server: Workspace.MatchServerGeo is read only once; later repaints reuse the cached value.
     local serverGeo = getWorkspaceValue("MatchServerGeo")
     local function renderServer()
-        serverLabel.Text = colored("Server:", serverGeo or "-")
+        serverLabel.Text = colored("Server:", serverGeo or "—")
     end
     -- Time: refreshed every 5 seconds. DistributedGameTime is in seconds; show whole minutes.
     local function renderTime()
@@ -2012,45 +1880,22 @@ uiState.tabActiveText = Color3.fromRGB(255, 255, 255)
     end
 end)()
 do
-            local PILL_ANGLE = 135            local PILL_HUE_SHIFT = 0.02       local PILL_VALUE_START = 0.40     local PILL_VALUE_END = 0.34       local PILL_SAT_MIN = 0.40         local PILL_SAT_MAX = 0.75         local PILL_GREY_START = 0.26      local PILL_GREY_END = 0.22        local PILL_LUM_START = 0.16       local PILL_LUM_END = 0.13         local PILL_ALPHA_START = 0.15     local PILL_ALPHA_END = 0.22       local PILL_SLIDE = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-    local TAB_STEP = 34 + 4           local TAB_TOP = 8
+    local PILL_SLIDE = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local TAB_STEP = 32 + 4           local TAB_TOP = 7
     local pill = Instance.new("Frame")
     pill.Name = "TabPill"
     pill.Position = UDim2.new(0, 6, 0, TAB_TOP)
-    pill.Size = UDim2.new(1, -12, 0, 34)     pill.BackgroundColor3 = Color3.new(1, 1, 1)     pill.BorderSizePixel = 0
+pill.Size = UDim2.new(1, -12, 0, 32)     pill.BackgroundColor3 = Color3.new(1, 1, 1)     pill.BorderSizePixel = 0
     pill.Active = false
     pill.ZIndex = 3
     pill:SetAttribute("NoTheme", true)
     pill.Parent = tabsRow
-    addCorner(pill, 8)
-    local gradient = Instance.new("UIGradient")
-    gradient.Rotation = PILL_ANGLE
-    gradient.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, PILL_ALPHA_START),
-        NumberSequenceKeypoint.new(1, PILL_ALPHA_END),
-    })
-    gradient.Parent = pill
-        local function capLuminance(color, cap)
-        local lum = 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B
-        if lum <= cap then
-            return color
-        end
-        local k = cap / lum
-        return Color3.new(color.R * k, color.G * k, color.B * k)
-    end
+    addCorner(pill, 10)
+    -- identyczny wyglad jak panele (Config Manager, grupy): COLORS.row + addDepth
+    pill.BackgroundTransparency = 0
+    addDepth(pill)
     local function paintPill()
-        local h, s = COLORS.pill:ToHSV()
-        local colorful = s > 0.15         local sat = colorful and math.clamp(s, PILL_SAT_MIN, PILL_SAT_MAX) or 0
-        local shift = colorful and PILL_HUE_SHIFT or 0
-        local first = capLuminance(
-            Color3.fromHSV(h, sat, colorful and PILL_VALUE_START or PILL_GREY_START),
-            PILL_LUM_START
-        )
-        local second = capLuminance(
-            Color3.fromHSV((h + shift) % 1, sat, colorful and PILL_VALUE_END or PILL_GREY_END),
-            PILL_LUM_END
-        )
-        gradient.Color = ColorSequence.new(first, second)
+        pill.BackgroundColor3 = COLORS.row
     end
     paintPill()
     onRepaint(paintPill)
@@ -2067,7 +1912,7 @@ uiState.sidebarFade = {}
 uiState.sidebarTabs = Instance.new("Frame")
 uiState.sidebarTabs.Name = "TabList"
 uiState.sidebarTabs.Position = UDim2.fromOffset(6, 8)
-uiState.sidebarTabs.Size = UDim2.new(1, -12, 0, 262)
+uiState.sidebarTabs.Size = UDim2.new(1, -12, 0, 380)
 uiState.sidebarTabs.BackgroundTransparency = 1
 uiState.sidebarTabs.ZIndex = 3
 uiState.sidebarTabs.Parent = tabsRow
@@ -2081,12 +1926,12 @@ function uiState.makeTab(name, text, index, isActive)
     local tab = Instance.new("TextButton")
     tab.Name = name
     tab.LayoutOrder = index
-    tab.Size = UDim2.new(1, 0, 0, 34)
+    tab.Size = UDim2.new(1, 0, 0, 32)
     tab.BackgroundColor3 = COLORS.accent
     tab.BackgroundTransparency = 1     tab.BorderSizePixel = 0
     tab.AutoButtonColor = false
     tab.FontFace = FontKit.SemiBold
-    tab.TextSize = 15
+    tab.TextSize = 12
     tab.Text = text
     tab.TextColor3 = isActive and uiState.tabActiveText or COLORS.muted
     tab.ZIndex = 3
@@ -2111,16 +1956,15 @@ function uiState.makeTab(name, text, index, isActive)
     end)
     return tab
 end
-uiState.homeTab = uiState.makeTab("MainTab", "Main", 0, true)
+uiState.homeTab = uiState.makeTab("HomeTab", "Home", 0, true)
 local mainTab = uiState.makeTab("CombatTab", "Combat", 1, false)
 uiState.visualsTab = uiState.makeTab("VisualsTab", "Visuals", 2, false)
-local splitTab = uiState.makeTab("SplitTab", "Split", 3, false)
+local gameTab = uiState.makeTab("GameTab", "Events", 3, false)
 uiState.blacklistTab = uiState.makeTab("BlacklistTab", "Blacklist", 4, false)
-uiState.recTab = uiState.makeTab("RecorderTab", "Recorder", 5, false)
-local settingsTab = uiState.makeTab("SettingsTab", "Settings", 6, false)
+local settingsTab = uiState.makeTab("SettingsTab", "Settings", 5, false)
 do
     local TextService = game:GetService("TextService")
-    local ICON = 18      local GAP = 10               local ICON_X = math.floor((uiState.sidebarColW - 12 - ICON) / 2 + 0.5)
+    local ICON = 20      local GAP = 12               local ICON_X = math.floor((uiState.sidebarColW - 12 - ICON) / 2 + 0.5)
         local function shape(parent, parts, x, y, w, h, round, ring, rotation)
         local f = Instance.new("Frame")
         f.Position = UDim2.fromOffset(x, y)
@@ -2147,6 +1991,425 @@ do
         end
         return f
     end
+local SEAL_BASE64 = table.concat({
+        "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",
+        "EZkECpnboIq1macuuVkMoQxDsyoQlsnaxpWNxbmFQwcPNu0U3DcuX86p27d+wAFGuyM3HQwXtnd2xuOxgzdNY1a2rMe633Rp38rK",
+        "v/in/2xhMLe0tJxz3hnvPP74Y5/4vd9/4oknL1++2LTTV197zRymTds0LSAUTHj/+v4//f0/sL5/31/9q3/lr//1HxGik3eefO97",
+        "3zse7549f/GNN04/8dhjt9xyCzh++jOfdQfe+83UlAiQqD/s/5kf+IGf+Il/9f4PfHMQtqzMZU6jdV3FGAABsAwWrTy9n/vZX/zx",
+        "H/+Jra1tIs5qbdMKzJBOI2K1hKgwE9mYOzgqohuoo5ojuai6AXnuEIyoqqSv7p1OmVAkCAEaEgckzpqZWC2ZqubM6I4GhIiccnaz",
+        "KEG7NiWvY/XwIw8vLcwfPXhk5+pWXFl69dXXtkbTutdbWJzf3r46HMZbb7kBPY8nzcLc/MLC/ObOzptn3kSA/rD32puv/sxP/5sf",
+        "+xf/smkarsKXHvnyf/il/7iztRMCA/r997/t2JFjJ47KaDR+/fVTu+Nds0Rsd9976wc/9CeISC0trSy8/8Pvt+SpSb06tpqfePIJ",
+        "tarNXX9xvu5Xo9EouwNy3e+zQcrtgf1r//Af/O/f+73fy8w5J0IgIdOMxDEGJAQHRzdwNw8UgPDf/rtf+Mmf+EkzcxAiNDNkZyYW",
+        "FiYxL0IcI5qJBvZojYXHgEyBWRChcLyo6M+YiUGCIHhVRTfPqurogGpqrjnrnlyN3D3lHEPw0lW4IUEIIiLj8fjcufOLS4uD4WB3",
+        "d7eZTmKIx44fGY9HG1evKqiDA+ADD7zru7/nu48ePTK/uHD5yqXtrS1306zrq/u+69s/8uwzX/3k73/iM5/5zHg0Pnrs2MLifEop",
+        "BAkBEfHQoQMhxhBi00y/53u+8x/8w/99ZWVftjwY9KoYC6ZkZnVVHz58+NyZsxuXLt152+1ra+sf/93fbdvWzEKMiE4Eb7nvnp/4",
+        "yR//1g99qDD7iTDndPnSpaZtB/3+DD6e6S+YSba3dn/q3//Mj/+rn3Q1kdBMG0Sv6wrMWIoOxJmwkIJmbXcRoTCju4EjEjGyQJlO",
+        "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",
+        "pTdPvdmb62mXp7uNUBCK027aX5y7+bZbx5NR7NfTafPcCy922adturxxae3g+tLqErGo6E03HAdHxOBgVa+67fZbi1bxpRdf/b0/",
+        "+ER/fvhbv/0xBvm7f+d/PXjg0OnTb07H48H8nAMWtQ8C2Oymg67rXj916vOf/dyVixtPPPbEhfMXCxev0BeRSD0HZsvZ3URC1lSE",
+        "sgBQhMuz8wsxMEmRs1rxSAAC5JkImZmIANBUczJzJ3L1ZNYhuZmaOREy00x3X1ARcEQxBaEZGIeMEmNKBSSmwhTLDkSE7nP9/tHD",
+        "h9o2MVfDueW617v7npOHDh04ffqUdilnc4dkeWd3Z9pNMnnTtW6QVduUSULV621uX731jtuX962GSl7+2mtffeaF5aWVM2ffNND3",
+        "vPedHGgyna6vLQ+HNSIQsqMDgKq52rlzF//BP/pHDz74YK+um3aaND3w7netru3r1VVKqT8cJMvNtG2nrakV4RCgFd3SO975znve",
+        "+tZPf/azb545jQRqmlW7lIiIRdzRHIHQ3MwUALnIl8ytqKWZhVDcHWGv1HF0AARyh4L2qc5gPwAUESsksdkdhAVjKMgPIu9VBShS",
+        "CQcE0WSFSJGLK5Hb3qzTrHAezRaGc/vX9gUJdVUvzi32B72qjogwnoyb6bi0ME0zubp19cLVK5l8MDeMItPJqGmbLndLywuvn3o5",
+        "5e7t73wrs5x58+xod9Lv1cvLC1UlvX41nTZEvLS0sDAYAMD29k7KXYyViFy5vPEHn/zUL//yL08mEyLKufvmb37v93/f9127uoGO",
+        "o9EkpTwaj65d2+zariiWCvAgEubn5ybTyb/4P//5b//Obzpks5xyo5oIUUQkCCOblTPENCdEEOYATuYZEJilqOYR2R01O7OUospM",
+        "iVjVRUAEzTIRIVOhTRMJc0x5JtLsuo4ZENkNsuYYIxMBeJAgHFpvu24EpIAMhauJzIHBQAjBVVgW5wfDwXA6aer5OBxU2fL83HwI",
+        "oaqraW7qflxanOualaadPvf6a03u2mZ664kbFhbnzpw5Y5ZffvXFXr+67bZb+v0+AAFCjAHA1PJ4d+e1V17et74/dWYpPTfafec7",
+        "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",
+        "0IO/9we/22hC5um0vXjx8nx//gtfePiX/tMvd9qdeePME19+4uzp05cvXWqmaf+BQyIy3tmdmxscPnLk85//3ObWFjOrJkQvDCtE",
+        "cXBVZw5oznuJE7PgHjAGoEKsK6U/zIADuH6Oz4JQ9t7v/o2ZHV5VFSC5eQgBidTUbc+0GgHQivkcIZf+MEggEpGgptnyjE7mnnMG",
+        "sMKYLi2hqgIBIBWctoq1O951110Liwu/9hu/+tKrL12+ejnUMWuXcofk/X7Vq+Li0tKVi1cvXrh8+Pixb/rm933wg+8/dPBgARy/",
+        "+MiXnn3uq3/ivQ8sLS3ccsuNN950ol/3VldXDh4+uLK8Enu93/7N3/r9P/j9fWv71tbWzGxnezdNu1Ovnf3473zyytUtZkH0nZ3t",
+        "r371qw89+PAnP/XJU6dev+nGmzSnpumO33Bsc3P7c5/7XAhh7xn5LDTGHaEAMlhiBIpeuaTQMGJxEpHrXM4SNHM9HWIv7seue/HO",
+        "6L8Ie751hn79LjcHg2KYbGpYfGkjATtQCHWMtRm0uS09nbqCJyQQYXMDU81d0UbZLAUCig9dl/LCwuLBA0ce/uLDp958nWPoNFd1",
+        "OHTk4MLC8ND+9aoWtUzIoPT4k08v79/3fX/qe1IZQRMB4tFjx97ylvuqSJpz8e4fzg1efeXVF5594fHHnviDT3zi9Jk3l1eWbr39",
+        "1mM3nIihOrR2aGdz+zOf/uzLr77eppQ9maWU2hhrBN7Z2f3ilx5+9CtfSSXKBfHkXSeffOrJV15+uURvERExMiICETA4GBRwAdQy",
+        "gBMJIjMRI4FwLNK1kgBUjCz3+L6+l8NRxrzFhbfsBRIpomIARBbWnJmpqusyI2AhYREScKh7PURo267wKAkpxqqQ8qiYcCNqCR1B",
+        "JOIY6xk12IElmuP6+vp0Or5y5VKQ0KWOiGMVFpcW9q+vHT9+9NjRI72q2t7acSdi/p7v+97bbru5uDgUI4aqqnt1De4zo3AHZkpt",
+        "vnLxcgxhcXnx8OFDZVwVQwwSbrrh5q888pWHH3l449pGqIKjFS1ozorA5sqMp8++8cwzz77wwotffOSL99//jj/xvm/+zGc+OxqN",
+        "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"
+    })
+local function decodeBase64(data)
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local out, buffer, bits = {}, 0, 0
+    for i = 1, #data do
+        local c = data:sub(i, i)
+        if c ~= "=" then
+            local value = alphabet:find(c, 1, true)
+            if value then
+                buffer = buffer * 64 + (value - 1)
+                bits += 6
+                while bits >= 8 do
+                    bits -= 8
+                    out[#out + 1] = string.char(math.floor(buffer / (2 ^ bits)) % 256)
+                    buffer = buffer % (2 ^ bits)
+                end
+            end
+        end
+    end
+    return table.concat(out)
+end
 local ICON_PNGS = {
     Home = table.concat({
         "\137\080\078\071\013\010\026\010\000\000\000\013\073\072\068\082\000\000\000\096\000\000\000\096\008\006\000\000\000\226\152\119\056\000\000\006\165\073\068\065",
@@ -2543,71 +2806,50 @@ local ICON_PNGS = {
         "\111\212\054\203\081\109\011\000\097\116\164\037\105\255\208\182\001\000\198\250\135\182\017\128\162\076\058\089\255\208\041\218\045\201\026\182\182\037\010\170",
         "\069\178\050\145\009\000\237\149\255\000\163\075\104\179\175\226\170\220\000\000\000\000\073\069\078\068\174\066\096\130"
     }),
-    Recorder = table.concat({
-        "\137\080\078\071\013\010\026\010\000\000\000\013\073\072\068\082\000\000\000\096\000\000\000\096\008\006\000\000\000\226\152\119\056\000\000\009\185\073\068\065",
-        "\084\120\218\237\157\123\140\092\117\021\199\063\247\206\108\161\182\208\098\149\024\077\019\076\067\033\150\248\032\090\181\136\026\049\152\002\145\167\082\031",
-        "\127\040\242\143\065\107\138\018\107\076\020\021\168\017\173\018\149\104\048\033\064\106\121\004\020\077\068\139\018\067\004\148\016\043\164\176\226\035\077\040",
-        "\070\169\182\052\219\013\043\221\185\115\252\227\158\147\030\047\247\206\222\153\249\221\221\153\205\239\036\055\051\059\051\247\247\056\223\223\239\188\127\119",
-        "\019\017\033\210\194\081\026\089\016\001\136\000\068\138\000\068\000\034\069\000\034\000\145\034\000\017\128\072\017\128\008\064\164\008\064\004\032\082\004\032",
-        "\002\016\041\002\016\001\136\020\001\088\212\212\014\208\070\050\162\115\147\197\012\064\170\151\000\217\008\239\238\020\232\234\053\146\148\244\153\148\079\117",
-        "\197\103\133\207\086\140\216\188\166\129\217\018\081\219\029\231\029\208\114\140\095\011\092\000\156\169\239\095\049\066\162\072\128\067\192\223\128\071\128\159",
-        "\002\127\042\153\195\088\237\000\027\248\073\192\151\128\015\001\199\142\137\158\235\002\063\001\190\010\060\049\106\032\212\001\160\013\116\128\139\129\031\002",
-        "\171\244\243\142\174\250\100\004\021\177\184\203\118\249\127\129\045\192\015\070\009\132\185\000\048\230\111\001\182\059\198\183\070\216\250\041\163\142\003\226",
-        "\155\192\085\110\110\141\240\181\174\037\214\011\000\091\037\023\232\022\206\180\225\113\245\029\204\098\107\003\155\129\239\054\176\019\140\063\153\227\097\183",
-        "\023\016\085\000\152\137\249\026\096\015\112\220\034\113\220\196\045\164\245\192\238\002\195\134\101\190\049\115\169\050\127\122\080\079\216\026\187\070\077\204",
-        "\110\195\204\151\194\069\131\162\033\081\230\108\015\216\095\203\181\179\013\120\026\248\139\234\155\227\122\233\201\178\029\096\206\203\026\096\210\201\251\144",
-        "\050\223\059\071\085\250\036\211\073\165\013\128\111\011\234\076\224\119\067\138\034\211\037\203\129\155\129\075\010\223\239\000\062\090\213\071\218\099\087\092",
-        "\002\076\232\096\067\049\063\211\043\213\129\183\181\237\023\129\231\245\154\113\192\180\221\130\200\002\003\032\192\071\134\012\167\024\243\215\000\015\042\207",
-        "\102\221\002\203\128\077\042\202\179\050\126\183\123\196\080\222\025\048\214\227\087\059\192\051\192\111\128\135\129\199\129\253\192\097\253\110\025\240\074\096",
-        "\029\112\006\240\030\224\228\130\168\026\118\071\152\071\191\193\045\140\164\015\113\100\202\182\003\108\004\110\209\049\119\116\209\082\024\231\241\192\063\202",
-        "\133\175\136\191\018\125\109\137\200\095\037\167\076\134\163\142\123\255\128\136\092\042\034\203\011\253\246\186\150\136\200\057\034\114\111\069\155\131\080\087",
-        "\095\015\137\200\170\194\220\231\186\082\247\219\205\174\173\078\069\031\034\034\167\184\123\255\175\189\042\000\078\016\145\131\037\013\013\202\252\189\034\242",
-        "\129\066\095\045\017\105\235\171\077\042\209\247\169\126\215\046\220\115\182\136\060\030\000\132\090\204\041\185\090\250\218\022\145\155\220\002\205\006\237\163",
-        "\073\203\198\028\182\187\128\055\235\107\234\148\110\166\191\201\156\076\022\039\063\059\206\219\110\233\181\011\120\043\112\163\083\106\243\021\118\110\107\127",
-        "\171\085\124\094\238\198\151\014\035\011\155\244\060\183\003\031\004\014\232\223\221\030\076\171\010\107\136\083\222\045\013\041\092\001\124\182\142\163\019\200",
-        "\116\053\101\251\118\224\033\213\143\029\103\068\048\074\000\120\230\027\147\210\018\183\223\175\236\162\047\208\170\152\156\041\203\137\066\251\077\197\117\076",
-        "\089\119\116\197\255\086\119\064\070\152\100\086\112\000\108\096\247\040\115\218\148\039\068\090\133\149\013\176\018\056\193\121\166\029\007\070\113\071\204\058",
-        "\016\190\227\196\067\072\242\187\235\122\224\038\103\150\183\066\202\181\208\206\205\179\192\039\156\253\046\021\049\166\037\026\097\061\015\120\003\240\042\093",
-        "\109\255\006\158\004\126\009\220\001\076\185\208\136\148\236\180\171\084\036\156\238\196\084\008\190\116\116\065\236\080\083\051\107\196\041\012\104\005\153\085",
-        "\114\145\179\020\170\172\136\243\069\100\079\141\054\247\138\200\101\110\108\073\069\123\111\233\097\141\244\107\005\217\184\223\036\034\127\214\223\204\054\101",
-        "\105\133\002\192\152\255\096\129\049\101\204\218\230\238\155\213\123\051\237\167\171\239\059\133\073\223\236\076\212\034\008\198\176\029\125\048\171\138\057\214",
-        "\246\069\034\114\120\008\230\047\152\025\122\067\133\247\108\098\103\027\176\085\183\119\087\183\122\203\041\187\196\153\170\166\063\102\129\143\001\183\086\004",
-        "\005\069\239\187\097\064\189\086\236\247\027\192\221\026\219\201\002\139\233\070\068\144\109\251\103\069\100\105\137\087\105\043\255\092\253\221\145\001\156\187",
-        "\023\245\245\147\021\059\204\250\123\172\166\147\230\251\095\227\218\185\214\173\250\110\032\111\187\241\029\096\022\206\046\013\164\249\208\108\162\223\031\003",
-        "\124\219\197\071\146\001\148\098\023\184\142\188\000\032\043\180\097\138\247\103\117\051\081\142\086\169\178\125\181\154\154\217\128\099\092\112\051\244\161\018",
-        "\071\202\192\184\080\003\106\131\154\112\102\081\173\084\038\081\104\199\024\254\072\205\121\249\049\222\015\252\029\120\074\003\106\173\249\076\060\013\219\145",
-        "\183\211\159\040\049\021\237\253\133\001\146\031\022\173\124\127\097\231\249\247\147\026\218\078\251\232\235\120\221\001\043\088\128\060\119\008\164\019\224\008",
-        "\240\175\002\211\019\039\042\094\207\240\249\100\019\011\167\234\078\040\203\083\028\000\254\051\068\054\142\113\004\000\242\220\231\225\010\249\187\002\056\049",
-        "\096\110\097\101\143\246\102\122\140\099\046\043\040\025\103\000\234\076\048\100\123\139\166\170\059\212\068\094\166\153\172\050\154\082\209\064\160\109\062\165",
-        "\225\138\178\246\142\113\227\232\007\116\025\103\000\132\188\076\177\040\022\196\057\096\079\185\088\255\048\230\174\144\215\124\030\160\060\133\248\114\053\083",
-        "\007\217\085\099\009\128\175\148\094\087\210\166\077\236\231\001\038\105\030\239\125\037\102\168\245\121\050\121\077\078\151\049\169\220\011\041\075\055\084\132",
-        "\167\019\141\106\254\211\217\243\131\050\127\134\188\062\181\104\134\154\158\121\091\201\119\115\137\156\115\212\178\058\157\188\042\099\062\179\108\065\000\176",
-        "\054\206\118\113\121\047\134\082\181\076\190\192\224\085\104\179\186\226\191\014\236\115\177\250\162\120\058\111\000\145\050\073\094\072\181\027\184\083\219\158",
-        "\157\047\016\066\001\096\133\092\103\149\180\107\049\250\091\244\154\232\099\130\150\124\089\162\030\235\053\037\204\055\167\107\157\238\194\126\203\086\150\234",
-        "\239\039\128\207\001\183\107\127\048\015\007\058\066\137\032\099\230\230\010\198\090\008\226\050\224\054\157\172\165\250\050\094\090\154\104\073\121\075\063\238",
-        "\114\222\116\049\201\099\000\092\225\148\126\063\059\160\235\174\105\242\179\015\159\113\109\055\091\198\030\048\033\099\081\209\119\247\136\088\090\251\159\018",
-        "\145\231\106\180\057\037\034\087\187\182\146\146\026\029\068\100\173\136\204\184\188\194\048\249\000\235\107\163\136\236\031\151\132\140\007\224\073\045\166\106",
-        "\149\048\044\113\131\056\081\068\062\175\073\156\253\142\121\007\069\228\015\034\242\053\017\121\109\201\216\252\223\150\140\249\117\159\181\066\115\049\199\218",
-        "\093\035\034\127\028\016\132\005\041\204\050\006\220\168\237\076\204\081\224\100\215\074\093\197\167\184\074\053\122\100\215\124\219\091\007\040\212\170\195\028",
-        "\003\097\185\136\236\116\125\116\071\025\000\191\082\174\116\140\042\043\251\179\021\220\235\187\116\014\230\111\210\241\117\250\028\103\221\202\056\255\217\151",
-        "\251\044\141\092\176\202\056\083\132\223\002\174\228\232\113\209\178\242\146\142\179\241\083\023\241\180\239\186\037\070\131\153\137\155\128\157\012\158\228\169",
-        "\171\160\173\126\233\043\228\085\028\211\250\119\103\148\172\160\178\096\153\129\176\221\129\210\174\232\211\151\036\074\197\056\125\101\221\086\224\199\142\065",
-        "\077\122\189\254\104\211\061\228\037\048\079\019\232\140\089\218\080\004\051\113\076\223\066\158\045\219\224\086\181\149\251\021\019\242\254\042\158\015\232\000",
-        "\167\145\215\011\109\115\059\039\009\176\096\234\144\213\033\237\038\047\081\188\207\057\158\018\026\128\041\242\195\206\195\070\010\109\171\174\087\016\110\037",
-        "\175\249\023\202\011\115\253\149\057\192\222\008\124\015\120\012\120\031\225\242\182\211\026\126\168\059\079\043\056\126\030\056\151\252\196\101\107\024\167\173",
-        "\215\017\165\251\129\247\018\166\218\172\088\078\242\040\240\011\242\028\238\036\112\016\120\065\191\059\150\060\069\184\086\099\059\027\129\119\184\251\067\142",
-        "\103\082\061\104\161\191\003\026\254\209\007\151\003\223\087\239\217\143\077\220\002\121\157\246\245\146\088\088\187\071\104\225\097\005\032\068\076\196\051\047",
-        "\213\029\177\094\063\155\209\221\054\165\127\047\083\000\150\085\172\190\016\165\135\038\006\031\229\232\097\238\206\000\247\183\129\031\145\151\082\222\065\094",
-        "\184\059\171\159\139\003\250\133\065\118\192\105\028\077\180\055\117\072\175\087\173\101\215\077\052\180\149\099\043\117\163\234\148\016\135\244\086\171\085\118",
-        "\070\097\007\252\074\251\073\202\196\084\218\035\110\179\071\227\248\077\196\067\082\167\096\139\007\051\186\206\180\052\069\221\004\243\119\107\140\105\216\249",
-        "\153\114\222\167\017\225\029\186\226\143\168\152\253\120\191\058\192\007\184\078\037\127\210\072\139\121\044\086\106\216\164\180\131\116\103\001\015\016\238\124",
-        "\129\151\239\171\021\148\189\206\210\146\126\172\032\175\164\062\237\172\025\089\036\204\191\046\048\243\041\136\203\125\202\252\100\046\229\094\247\097\029\215",
-        "\107\172\092\008\124\064\097\158\200\063\187\097\039\240\097\154\061\222\084\251\001\081\117\030\087\099\171\100\179\218\189\019\005\037\058\202\207\140\243\161",
-        "\004\116\229\127\145\242\003\031\011\066\253\062\176\105\061\112\173\154\167\227\068\191\007\174\086\139\100\100\152\223\015\000\020\228\229\187\128\075\213\081",
-        "\058\137\188\090\173\095\215\190\169\085\015\121\014\250\025\245\156\239\082\107\004\198\248\145\101\069\235\200\223\180\138\193\106\113\154\164\067\192\115\061",
-        "\022\208\216\002\224\039\147\208\220\019\167\066\081\171\160\132\089\044\000\080\016\057\163\248\204\184\186\001\182\005\165\118\160\201\198\255\008\058\164\189",
-        "\026\041\002\016\001\136\020\001\136\000\068\138\000\068\000\034\069\000\034\000\145\034\000\017\128\072\017\128\008\064\164\008\064\004\032\082\004\032\002\016",
-        "\041\002\176\056\233\127\122\110\112\177\039\067\153\118\000\000\000\000\073\069\078\068\174\066\096\130"
+    Game = table.concat({
+        "\137\080\078\071\013\010\026\010\000\000\000\013\073\072\068\082\000\000\000\096\000\000\000\096\008\006\000\000\000\226\152\119\056\000\000\007\213\073\068\065\084\120\218\237\156\203\139\029",
+        "\069\020\198\127\221\247\078\146\073\162\121\170\200\072\124\096\196\133\032\040\100\017\002\034\042\152\004\131\010\046\012\146\077\192\232\042\070\241\047\016\023\081\020\005\077\012\036\027",
+        "\021\132\168\168\241\017\140\047\016\116\017\212\128\018\018\081\199\248\032\162\162\198\201\100\050\175\123\143\139\123\138\084\218\190\183\171\031\183\187\103\166\014\052\115\167\031\213\085",
+        "\231\059\117\206\087\167\170\043\016\017\188\084\039\161\087\129\007\192\003\224\197\003\224\001\240\226\001\240\000\120\241\000\120\000\188\120\000\060\000\094\060\000\030\000\047\229\072\179",
+        "\224\242\130\140\207\085\149\146\173\188\190\205\002\027\018\002\173\140\207\055\128\118\137\064\212\166\190\065\193\243\001\011\128\193\148\207\076\002\103\042\234\001\149\215\183\089\128\037",
+        "\025\107\122\012\216\012\044\178\206\039\117\099\001\038\128\183\129\071\129\209\062\187\164\250\213\087\068\242\028\013\253\251\184\228\151\151\035\101\246\227\168\093\125\243\184\160\064\145",
+        "\095\008\012\003\043\051\050\043\177\044\232\010\224\087\045\163\221\007\235\175\093\125\139\160\161\161\229\202\130\156\229\012\148\068\189\107\083\223\060\000\136\178\129\081\224\053\253\029",
+        "\100\060\026\192\251\192\137\062\089\127\125\235\155\211\167\006\034\018\138\200\098\245\137\163\034\210\018\145\182\131\015\109\235\189\103\069\228\093\017\185\212\042\175\095\049\160\118\245",
+        "\045\154\134\014\001\139\083\118\239\113\181\036\211\035\203\024\011\152\119\092\102\213\215\245\153\113\224\167\072\092\169\124\028\096\186\102\155\185\033\097\036\024\087\062\018\238\022\075",
+        "\006\149\117\164\097\022\117\203\133\141\119\025\120\229\025\073\023\006\128\105\128\169\200\042\224\022\096\045\112\061\112\049\112\065\001\140\163\010\049\006\113\006\248\019\056\010\124\006",
+        "\124\012\124\087\084\207\207\227\130\026\150\226\111\006\182\001\027\083\248\212\153\042\147\192\135\192\030\224\064\140\046\074\001\192\188\240\114\224\073\224\030\235\090\075\173\039\112\028",
+        "\226\207\148\158\208\142\241\026\135\052\037\241\117\086\016\178\000\208\004\166\085\233\187\129\021\086\102\048\156\005\010\119\001\164\109\025\226\056\240\008\176\043\075\150\052\204\168\252",
+        "\135\129\253\170\252\105\045\167\049\067\149\047\218\134\150\030\211\009\010\052\003\049\099\241\011\128\231\129\167\244\255\084\070\152\166\007\216\202\055\047\011\082\130\040\049\141\153\013",
+        "\061\098\090\211\018\079\107\111\048\186\042\012\000\131\246\221\192\235\090\120\090\139\111\199\128\213\166\186\105\081\019\167\090\192\011\192\065\061\191\030\120\064\219\039\041\218\056\165",
+        "\032\236\000\158\113\141\009\046\000\152\065\199\016\240\013\112\097\142\060\210\105\203\050\066\096\073\133\202\023\085\208\157\192\123\145\235\027\128\055\035\249\034\151\050\141\194\215\000",
+        "\071\092\064\112\081\162\025\110\063\011\044\205\096\181\038\096\061\001\172\006\174\209\099\181\186\179\118\005\035\104\227\171\247\170\242\231\091\126\125\190\158\219\155\114\176\101\128\106",
+        "\042\069\117\075\171\056\078\096\172\211\132\212\116\202\073\011\147\228\026\209\004\088\220\059\134\245\158\150\148\039\166\029\183\107\050\173\017\105\115\168\215\178\180\121\074\255\110\214",
+        "\242\154\189\116\236\106\201\219\187\004\081\082\248\199\121\086\208\014\173\223\019\179\140\166\026\143\177\061\226\001\082\187\032\211\253\134\116\132\107\130\113\026\031\107\231\120\036\230",
+        "\104\247\184\191\159\084\115\074\207\111\210\058\052\045\023\212\212\115\155\044\227\113\165\168\182\142\214\000\055\106\089\141\172\000\000\220\166\073\181\150\099\048\106\115\254\228\119\064",
+        "\239\153\163\001\139\091\247\043\171\026\068\148\188\064\021\185\085\003\238\132\165\228\009\061\183\085\239\089\016\001\039\112\140\049\000\119\036\209\109\151\100\220\186\148\150\025\090\108",
+        "\199\208\184\083\061\158\255\011\088\110\005\247\034\217\081\047\170\185\077\221\226\091\026\052\163\215\012\151\223\147\129\162\154\243\107\019\221\080\194\236\017\034\114\216\049\024\153\032",
+        "\186\083\068\046\017\145\149\034\178\076\143\165\086\121\209\099\137\117\223\010\017\185\072\068\118\104\121\121\002\179\153\193\154\020\145\013\049\239\221\032\034\019\093\102\195\218\122\173",
+        "\219\115\147\009\051\105\230\252\047\034\050\063\162\207\243\142\036\229\207\019\145\159\029\088\138\011\219\073\123\228\101\071\134\141\236\210\242\230\043\195\105\088\074\217\165\247\156\085",
+        "\003\155\214\223\174\207\077\037\232\099\076\068\134\122\001\144\196\130\022\167\204\231\071\217\142\075\070\052\136\137\025\069\176\035\243\206\003\090\094\052\223\019\090\233\228\001\203\207",
+        "\015\164\120\046\073\039\131\073\250\011\251\016\236\130\024\202\042\041\242\067\179\041\079\148\059\027\058\070\186\117\144\013\224\108\012\245\116\165\173\109\235\111\163\128\000\156\133\106",
+        "\166\161\168\073\109\155\176\244\039\105\130\112\096\249\172\175\028\125\177\185\254\144\136\012\168\207\012\082\046\025\049\190\118\139\250\215\153\030\132\079\138\200\096\175\024\208\043\025",
+        "\103\104\216\075\192\125\250\219\117\014\121\088\045\201\080\181\127\117\060\049\018\227\162\014\002\087\090\052\180\001\092\029\161\145\253\162\161\221\168\102\094\026\218\210\123\062\005\110",
+        "\162\215\226\173\030\022\105\114\024\015\038\068\252\110\232\219\050\038\034\203\099\122\023\034\114\194\177\140\162\037\201\202\039\114\212\099\074\159\221\153\148\015\010\029\178\152\135\172",
+        "\252\191\056\006\098\147\225\108\233\223\177\030\207\142\233\061\211\214\115\069\007\224\104\042\098\092\223\177\175\071\054\116\159\222\051\158\050\021\129\197\230\222\073\138\021\073\000\132",
+        "\192\015\192\071\041\083\004\097\228\008\034\083\117\113\180\211\062\250\145\032\107\102\164\154\003\041\083\017\070\111\071\129\207\147\244\022\058\040\018\224\185\156\010\104\070\216\145\205",
+        "\118\154\204\046\049\202\222\109\197\002\201\010\128\145\149\057\044\175\173\179\104\247\171\053\133\150\069\109\161\179\198\190\236\169\201\052\020\053\107\118\214\073\103\073\083\146\102\074",
+        "\237\128\102\246\166\115\090\236\176\197\179\139\100\059\117\152\146\140\050\160\035\192\013\036\044\224\237\005\128\121\176\001\028\087\101\229\177\212\056\037\151\173\120\087\138\154\101\082",
+        "\062\090\238\008\112\149\102\123\187\130\224\002\192\050\013\196\203\010\080\088\187\207\169\144\058\136\173\163\107\129\111\123\141\003\202\014\128\097\077\021\214\138\012\016\075\091\100\214",
+        "\196\075\080\165\030\154\053\179\196\178\021\095\185\052\107\102\137\115\078\252\110\041\115\184\007\216\108\097\061\240\035\253\251\068\053\142\221\045\001\062\208\065\098\101\116\184\046\046",
+        "\232\024\231\190\060\044\075\006\113\092\193\060\023\000\088\200\185\068\092\089\061\096\097\029\226\078\093\000\176\023\232\150\005\064\045\062\169\245\065\216\003\224\001\240\226\001\240\000",
+        "\084\061\066\173\130\141\212\162\093\046\000\140\208\089\086\098\006\079\069\203\040\240\079\031\203\175\117\187\194\132\145\170\153\176\062\078\241\031\079\152\178\078\000\127\148\216\011\106",
+        "\213\046\215\073\249\067\020\176\055\078\012\247\135\206\230\023\038\007\095\086\015\168\077\187\066\199\194\094\165\179\126\167\200\013\149\076\195\095\172\192\253\212\166\093\046\000\052\232",
+        "\236\012\184\219\234\186\121\197\044\244\122\003\248\146\028\187\141\228\000\160\022\237\114\249\080\219\172\010\088\004\124\065\231\027\223\060\171\035\204\170\129\191\233\236\041\116\178\164",
+        "\020\068\045\219\229\194\130\012\066\167\233\044\225\248\077\043\057\149\195\066\198\128\187\212\002\171\080\126\109\218\021\166\236\178\199\128\091\129\239\057\183\188\207\172\233\020\186\127",
+        "\138\106\214\084\054\149\025\108\164\179\114\184\065\181\073\177\234\219\149\113\235\223\229\034\178\071\087\016\167\145\253\034\178\202\229\011\242\146\143\202\218\149\101\195\038\059\103\127",
+        "\029\112\175\090\207\106\058\123\073\216\114\154\206\076\215\039\192\043\192\097\061\095\118\208\173\109\187\178\110\089\022\183\255\254\010\254\191\030\242\020\240\123\164\145\085\237\144\088",
+        "\203\118\229\221\055\052\180\042\220\171\032\179\224\117\166\236\043\090\090\187\138\220\057\055\110\017\107\157\173\189\022\237\042\122\235\098\047\025\115\034\094\060\000\030\000\047\030\000",
+        "\015\128\023\015\128\007\192\139\007\192\003\224\197\003\224\001\240\226\001\240\000\120\233\179\252\007\067\025\230\098\215\030\038\085\000\000\000\000\073\069\078\068\174\066\096\130",
     }),
 }
     local function loadIconAssets()
@@ -2615,7 +2857,27 @@ local ICON_PNGS = {
         if type(writefile) ~= "function" or type(getcustomasset) ~= "function" then
             return assets
         end
+        local embeddedSealPath = "atropine_seal.png"
+        local okEmbedded = pcall(writefile, embeddedSealPath, decodeBase64(SEAL_BASE64))
+        if okEmbedded then
+            local okAsset, embeddedAsset = pcall(getcustomasset, embeddedSealPath)
+            if okAsset and embeddedAsset then
+                assets.Seal = embeddedAsset
+            end
+        end
+        -- Keep the external file as a fallback for older executor workspaces.
+        local sealPaths = { "Seal2.png", "C:/Users/manu/Downloads/Seal2.png" }
+        for _, sealPath in ipairs(sealPaths) do
+            local okSeal, sealAsset = pcall(getcustomasset, sealPath)
+            if not assets.Seal and okSeal and sealAsset then
+                assets.Seal = sealAsset
+                break
+            end
+        end
         for kind, png in pairs(ICON_PNGS) do
+            if assets[kind] then
+                continue
+            end
             local path = "duels_icon_" .. kind:lower() .. ".png"
             if pcall(writefile, path, png) then
                 local ok, asset = pcall(getcustomasset, path)
@@ -2627,6 +2889,9 @@ local ICON_PNGS = {
         return assets
     end
     local iconAssets = loadIconAssets()
+    if uiState.logoImage and iconAssets.Seal then
+        uiState.logoImage.Image = iconAssets.Seal
+    end
         local builders = {}
         builders.Home = function(c, p)
         shape(c, p, 8, 1, 2, 2)             shape(c, p, 6, 3, 6, 2)
@@ -2643,6 +2908,14 @@ local ICON_PNGS = {
         shape(c, p, 2, 5, 14, 8, true, true)
         shape(c, p, 6, 6, 6, 6, true)
     end
+    builders.Game = function(c, p)
+        -- gamepad: body (pill), D-pad on the left, two buttons on the right
+        shape(c, p, 2, 4, 14, 10, true, true)
+        shape(c, p, 3, 8, 6, 2)
+        shape(c, p, 5, 6, 2, 6)
+        shape(c, p, 11, 9, 2, 2, true)
+        shape(c, p, 13, 6, 2, 2, true)
+    end
         builders.Split = function(c, p)
         shape(c, p, 3, 4, 12, 12, true, true)
         shape(c, p, 8, 6, 2, 5)           shape(c, p, 8, 9, 4, 2)           shape(c, p, 7, 0, 4, 2)       end
@@ -2654,16 +2927,14 @@ local ICON_PNGS = {
         shape(c, p, 3, 6, 6, 6, true)
         shape(c, p, 11, 12, 6, 6, true)
     end
-    builders.Recorder = function(c, p)
-        shape(c, p, 0, 3, 12, 12, true, true)
-        shape(c, p, 3, 6, 6, 6, true)
-        shape(c, p, 12, 6, 2, 6)
-        shape(c, p, 14, 4, 3, 10)
-    end
     local function decorateTab(tab, kind)
-        local text = tab.Text
+        local displayNames = {
+            Combat = "Combat",
+            Split = "Split Second",
+        }
+        local text = displayNames[kind] or tab.Text
         local font = tab.FontFace
-        local textSize = 15
+        local textSize = 14
         local textW = FontKit.measure(
             text, textSize, font, Vector2.new(200, 30)
         ).X
@@ -2721,9 +2992,8 @@ local ICON_PNGS = {
     decorateTab(uiState.homeTab, "Home")
     decorateTab(mainTab, "Combat")
     decorateTab(uiState.visualsTab, "Visuals")
-    decorateTab(splitTab, "Split")
+    decorateTab(gameTab, "Game") -- klucz ikony; napis na zakladce to "Events" (tab.Text)
     decorateTab(uiState.blacklistTab, "Blacklist")
-    decorateTab(uiState.recTab, "Recorder")
     decorateTab(settingsTab, "Settings")
 end
 do
@@ -2744,178 +3014,19 @@ do
         separator.BackgroundColor3 = COLORS.border
     end)
     uiState.version = "v6.9.3"
-        local toggle = Instance.new("TextButton")
-    toggle.Name = "SidebarToggle"
-            toggle.AnchorPoint = Vector2.new(0.5, 0.5)
-    toggle.Position = UDim2.new(0, tabsRow.Size.X.Offset, 0, 62)
-    toggle.Size = UDim2.fromOffset(20, 28)
-    toggle.BackgroundColor3 = COLORS.panel
-    toggle.BackgroundTransparency = 1
-    toggle.BorderSizePixel = 0
-    toggle.AutoButtonColor = false
-    toggle.Text = ""
-    toggle.ZIndex = 7
-    toggle.Parent = frame
-    local function syncToggle()
-        toggle.Position = UDim2.new(0, tabsRow.Size.X.Offset, 0, 62)
-    end
-    tabsRow:GetPropertyChangedSignal("Size"):Connect(syncToggle)
-    toggle.Visible = tabsRow.Visible
-    tabsRow:GetPropertyChangedSignal("Visible"):Connect(function()
-        toggle.Visible = tabsRow.Visible
-    end)
-    addPressEffect(toggle)
-                        local ARROW_SIZE = 12     local ARROW_SPIN = TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-    local ARROW_NUDGE = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-    local ARROW_PNG = table.concat({
-        "\137\080\078\071\013\010\026\010\000\000\000\013\073\072\068\082\000\000\000\096\000\000\000\096\008\006\000\000\000\226\152\119\056\000\000\006\160\073\068\065",
-        "\084\120\218\237\157\077\104\092\085\020\199\127\239\205\012\234\194\040\234\042\021\044\136\182\186\232\066\023\018\044\138\090\197\069\045\181\186\115\147\170",
-        "\232\074\087\090\161\059\021\065\082\092\040\034\130\136\117\227\070\236\166\041\126\080\091\252\040\041\138\197\133\152\069\091\065\107\005\065\020\178\208\066",
-        "\230\205\184\152\123\152\147\151\151\164\153\119\238\188\251\222\220\011\067\073\051\031\153\223\255\158\115\191\206\057\055\233\247\251\196\086\093\107\071\004",
-        "\164\064\226\030\210\122\238\017\005\240\216\018\007\063\091\227\247\045\039\130\087\023\145\076\168\011\074\085\015\223\002\204\000\183\058\232\103\129\239\128",
-        "\095\010\158\027\045\192\160\181\092\175\191\030\120\021\120\002\152\202\061\231\063\224\019\224\032\112\065\189\038\090\128\065\135\235\002\219\129\121\224\102",
-        "\247\255\153\114\053\137\003\014\240\039\240\040\176\224\203\018\038\073\000\233\197\211\192\041\096\043\176\236\068\073\114\207\237\059\161\058\192\223\192\029",
-        "\192\111\238\121\166\034\164\019\212\243\051\224\022\224\075\007\095\000\039\107\012\208\029\039\208\117\192\091\078\148\036\090\192\232\110\231\054\224\184\179",
-        "\128\076\185\153\141\090\207\129\223\001\252\100\237\138\210\008\255\178\005\120\192\007\179\052\194\191\236\182\205\215\124\184\201\240\103\128\147\006\240\189",
-        "\177\106\055\028\254\103\110\142\095\022\126\031\056\031\045\160\026\248\178\087\116\066\137\017\005\088\007\254\078\005\191\087\018\126\215\049\058\009\252\192",
-        "\250\123\071\019\061\013\149\057\251\110\224\099\224\074\007\191\076\007\147\215\095\002\238\004\022\125\044\196\218\013\131\127\196\253\108\001\063\113\239\251",
-        "\056\240\179\175\173\136\180\097\240\219\134\061\191\011\236\003\142\169\247\141\131\112\206\122\165\135\010\252\190\017\252\037\224\097\006\027\118\050\182\016",
-        "\005\088\217\243\187\192\172\243\249\022\240\179\028\252\019\190\225\215\085\000\113\059\179\192\007\012\183\146\203\194\111\041\248\011\074\100\162\000\171\221",
-        "\142\192\023\151\097\001\255\031\005\095\062\135\040\192\234\121\254\243\010\126\254\048\125\084\248\127\000\247\040\248\221\113\125\169\180\102\240\095\004\222",
-        "\116\224\044\225\239\098\176\213\060\086\248\117\016\032\201\193\159\083\171\083\075\248\139\085\192\015\093\000\057\155\205\195\111\025\193\063\095\053\252\144",
-        "\087\194\026\254\235\192\075\070\240\187\238\059\047\002\015\002\023\213\231\016\005\088\013\127\206\245\126\107\248\187\156\251\241\022\110\082\087\023\148\168",
-        "\109\128\198\195\015\077\000\029\042\248\134\130\223\054\130\127\026\184\063\036\248\033\185\032\153\082\102\110\142\063\171\192\097\000\127\193\045\178\150\066",
-        "\130\031\138\005\200\074\182\167\224\047\079\002\252\016\004\072\221\062\078\150\131\223\049\130\127\074\193\079\067\131\095\181\000\002\191\013\124\164\220\078",
-        "\089\248\098\061\243\110\170\185\132\231\008\231\058\142\001\026\254\017\006\007\042\203\070\240\059\014\254\062\247\115\176\240\171\178\128\113\193\239\134\014",
-        "\191\010\001\004\072\199\024\126\087\189\167\192\079\066\135\063\110\001\004\254\020\240\185\131\111\233\243\015\003\143\213\009\254\056\199\000\153\254\077\049",
-        "\136\217\153\049\154\231\139\245\028\006\246\171\014\085\011\248\227\018\192\023\252\110\001\252\062\158\147\234\234\230\130\116\062\150\053\252\054\240\118\157",
-        "\225\251\022\064\224\111\001\190\246\000\255\016\240\156\251\156\090\194\247\041\128\172\058\183\003\223\000\183\027\192\239\231\224\031\096\024\048\085\219\248",
-        "\074\031\177\161\178\177\118\045\131\128\214\173\070\240\179\002\248\089\157\225\251\178\000\153\110\190\198\202\076\196\050\240\123\238\061\014\054\009\190\015",
-        "\011\016\248\211\192\057\224\010\202\069\047\232\158\127\192\245\254\198\192\247\097\001\242\126\059\129\171\040\151\218\041\175\109\044\124\159\235\128\109\037",
-        "\103\038\242\218\075\192\011\192\059\084\024\185\080\215\089\144\069\082\115\151\065\108\062\120\072\146\110\178\000\231\074\066\147\113\227\106\006\153\237\086",
-        "\155\118\141\023\064\246\096\190\117\192\146\018\110\072\054\212\018\108\119\078\027\047\064\011\248\149\065\220\126\090\210\111\231\207\014\246\096\115\094\220",
-        "\232\133\152\064\155\006\126\004\110\160\124\170\104\079\185\179\039\025\108\192\073\158\064\180\128\053\096\093\004\030\193\038\026\065\111\182\089\030\222\055",
-        "\118\016\022\087\116\026\187\144\144\084\141\011\150\225\043\141\020\000\181\130\093\000\238\195\038\034\045\201\137\240\044\054\059\172\141\020\000\005\231\012",
-        "\118\049\153\058\138\238\093\086\134\048\070\001\214\017\097\209\088\132\162\032\222\078\221\022\108\227\058\148\207\139\112\193\072\132\124\024\251\050\229\035",
-        "\169\027\041\128\136\208\114\034\220\237\254\045\155\028\145\040\033\231\128\087\176\073\097\170\245\058\096\163\166\171\023\030\103\080\209\106\098\015\108\170",
-        "\136\140\243\145\032\039\150\176\140\109\050\095\035\005\040\018\225\140\145\008\146\221\046\034\100\161\139\080\117\189\032\159\049\067\109\224\125\224\105\002",
-        "\014\091\169\058\063\160\168\070\131\069\153\000\177\166\167\088\089\210\032\137\002\020\139\144\098\095\040\035\095\087\034\011\232\059\007\037\000\172\174\211",
-        "\243\041\054\071\144\186\178\202\135\202\021\005\035\066\104\053\227\124\133\175\023\229\014\004\017\065\029\090\158\112\190\092\216\060\054\251\254\069\165\205",
-        "\130\176\132\016\107\069\200\121\130\136\112\212\147\008\045\202\215\151\107\164\000\121\017\246\098\119\002\038\131\251\110\103\093\083\085\139\016\122\221\080",
-        "\157\112\225\035\141\085\231\016\087\146\079\022\122\189\160\158\242\213\251\149\037\088\077\081\117\137\227\178\085\118\027\041\000\106\005\043\034\188\103\056",
-        "\069\213\117\166\175\161\124\240\064\035\005\208\034\180\128\103\024\198\137\090\088\130\136\240\021\054\101\238\027\053\006\172\250\123\041\062\132\177\170\168",
-        "\050\246\114\054\117\043\091\089\020\174\222\161\252\190\191\245\109\027\141\021\064\139\208\114\034\188\140\077\170\082\094\132\155\148\216\209\005\109\224\142",
-        "\124\020\245\251\029\120\136\225\209\105\022\045\160\216\018\058\216\030\067\010\236\027\221\192\060\195\112\199\054\090\192\006\238\195\242\036\076\044\033\222",
-        "\164\183\137\089\204\033\055\077\181\200\029\150\051\230\120\147\222\008\150\048\139\093\125\233\120\147\222\038\045\161\168\126\068\207\064\128\120\147\222\101",
-        "\182\124\005\021\140\124\119\188\073\111\068\017\246\098\115\002\150\070\001\070\019\225\040\229\143\033\227\077\122\037\069\144\179\224\108\132\065\052\222\164",
-        "\103\032\130\148\177\220\195\230\106\136\198\155\244\060\076\081\245\033\204\122\081\120\242\059\175\055\233\077\202\149\230\122\138\042\199\144\127\049\140\142",
-        "\232\230\030\146\026\251\047\195\155\244\188\132\177\076\146\000\218\029\045\000\119\049\136\142\016\216\250\145\000\095\056\107\057\198\048\130\194\188\077\146",
-        "\011\202\119\060\001\186\003\184\215\205\243\083\224\044\131\076\255\239\213\150\132\183\131\153\073\021\064\091\255\090\061\059\097\012\209\115\147\044\128\022",
-        "\034\045\216\126\024\075\136\074\020\160\226\246\063\167\036\159\145\036\003\194\139\000\000\000\000\073\069\078\068\174\066\096\130"
-    })
-    local arrowAsset = nil
-    if type(writefile) == "function" and type(getcustomasset) == "function" then
-        if pcall(writefile, "duels_icon_arrow.png", ARROW_PNG) then
-            local ok, asset = pcall(getcustomasset, "duels_icon_arrow.png")
-            if ok and asset then
-                arrowAsset = asset
-            end
-        end
-    end
-        local arrowHolder = Instance.new("Frame")
-    arrowHolder.Name = "ArrowHolder"
-    arrowHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-    arrowHolder.Position = UDim2.fromScale(0.5, 0.5)
-    arrowHolder.Size = UDim2.fromOffset(ARROW_SIZE, ARROW_SIZE)
-    arrowHolder.BackgroundTransparency = 1
-    arrowHolder.BorderSizePixel = 0
-    arrowHolder.Active = false
-    arrowHolder.ZIndex = 5
-    arrowHolder:SetAttribute("NoTheme", true)
-    arrowHolder.Parent = toggle
-    local arrowScale = Instance.new("UIScale")
-    arrowScale.Parent = arrowHolder
-            local arrowInner = Instance.new("Frame")
-    arrowInner.Name = "Inner"
-    arrowInner.Size = UDim2.fromScale(1, 1)
-    arrowInner.BackgroundTransparency = 1
-    arrowInner.BorderSizePixel = 0
-    arrowInner.Active = false
-    arrowInner.ZIndex = 5
-    arrowInner:SetAttribute("NoTheme", true)
-    arrowInner.Parent = arrowHolder
-    local arrowParts = {}
-    if arrowAsset then
-        local image = Instance.new("ImageLabel")
-        image.Name = "Arrow"
-        image.BackgroundTransparency = 1
-        image.Size = UDim2.fromScale(1, 1)
-        image.Image = arrowAsset
-        image.ScaleType = Enum.ScaleType.Fit
-        image.ZIndex = 5
-        image.Active = false
-        image:SetAttribute("NoTheme", true)
-        image.Parent = arrowInner
-        table.insert(arrowParts, { image, "ImageColor3" })
-    else
-                local function arm(rotation, yOffset)
-            local bar = Instance.new("Frame")
-            bar.AnchorPoint = Vector2.new(0.5, 0.5)
-            bar.Position = UDim2.new(0.5, 0, 0.5, yOffset)
-            bar.Size = UDim2.fromOffset(6, 2)
-            bar.Rotation = rotation
-            bar.BorderSizePixel = 0
-            bar.Active = false
-            bar.ZIndex = 5
-            bar:SetAttribute("NoTheme", true)
-            bar.Parent = arrowInner
-            local corner = Instance.new("UICorner")
-            corner.CornerRadius = UDim.new(0, 2)
-            corner.Parent = bar
-            table.insert(arrowParts, { bar, "BackgroundColor3" })
-        end
-                arm(-45, -2)
-        arm(45, 2)
-    end
-    local function paintArrow(color, animate)
-        for _, part in ipairs(arrowParts) do
-            if animate then
-                TweenService:Create(part[1], TWEEN_FAST, { [part[2]] = color }):Play()
-            else
-                part[1][part[2]] = color
-            end
-        end
-    end
-    paintArrow(COLORS.muted, false)
-        toggle.MouseEnter:Connect(function()
-        paintArrow(COLORS.text, true)
-        TweenService:Create(arrowScale, ARROW_SPIN, { Scale = 1.12 }):Play()
-        TweenService:Create(arrowInner, ARROW_NUDGE, {
-            Position = UDim2.fromOffset(-1, 0),
-        }):Play()
-    end)
-    toggle.MouseLeave:Connect(function()
-        paintArrow(COLORS.muted, true)
-        TweenService:Create(arrowScale, ARROW_SPIN, { Scale = 1 }):Play()
-        TweenService:Create(arrowInner, ARROW_NUDGE, {
-            Position = UDim2.fromOffset(0, 0),
-        }):Play()
-    end)
-    onRepaint(function()
-        paintArrow(COLORS.muted, false)
-    end)
         function uiState.setSidebarCollapsed(collapsed, instant)
         collapsed = collapsed and true or false
         uiState.sidebarCollapsed = collapsed
-        local sidebarSize = UDim2.new(0, collapsed and SB_COL or SB_EXP, 1, -37 - uiState.statsH)
+        if uiState.sidebarToggleGlyph then
+            uiState.sidebarToggleGlyph.Text = collapsed and "\194\187" or "\194\171" -- » / «
+        end
+        local sidebarSize = UDim2.new(0, collapsed and SB_COL or SB_EXP, 1, -34 - uiState.statsH)
         local panelSize = UDim2.fromOffset(
             uiState.frameWidth(), frame.Size.Y.Offset
         )
-        local arrowRotation = collapsed and 180 or 0
         if instant then
             tabsRow.Size = sidebarSize
             frame.Size = panelSize
-            arrowHolder.Rotation = arrowRotation
             for _, item in ipairs(uiState.sidebarFade) do
                 item.TextTransparency = collapsed and 1 or 0
             end
@@ -2923,7 +3034,6 @@ do
         end
                 TweenService:Create(tabsRow, SLIDE, { Size = sidebarSize }):Play()
         TweenService:Create(frame, SLIDE, { Size = panelSize }):Play()
-        TweenService:Create(arrowHolder, ARROW_SPIN, { Rotation = arrowRotation }):Play()
                         for _, item in ipairs(uiState.sidebarFade) do
             TweenService:Create(item, collapsed and FADE_OUT or FADE_IN, {
                 TextTransparency = collapsed and 1 or 0,
@@ -2931,9 +3041,81 @@ do
         end
         saveBlacklist()
     end
-    toggle.Activated:Connect(function()
-        uiState.setSidebarCollapsed(not uiState.sidebarCollapsed)
-    end)
+    -- przycisk zwijania / rozwijania sidebaru: na dole paska bocznego, wyglada jak zakladka
+    -- (bez skalowania i obrotow, zeby hover/klik nie migotal)
+    do
+        local ICON_W = 20
+        local ICON_LEFT = math.floor((SB_COL - 12 - ICON_W) / 2 + 0.5)
+        local button = Instance.new("TextButton")
+        button.Name = "CollapseButton"
+        button.AnchorPoint = Vector2.new(0, 1)
+        button.Position = UDim2.new(0, 6, 1, -8)
+        button.Size = UDim2.new(1, -12, 0, 32)
+        button.BackgroundColor3 = COLORS.accent
+        button.BackgroundTransparency = 1
+        button.BorderSizePixel = 0
+        button.AutoButtonColor = false
+        button.Text = ""
+        button.ZIndex = 3
+        button.Parent = tabsRow
+        addCorner(button, 6)
+        local glyph = Instance.new("TextLabel")
+        glyph.Name = "Glyph"
+        glyph.BackgroundTransparency = 1
+        glyph.AnchorPoint = Vector2.new(0, 0.5)
+        glyph.Position = UDim2.new(0, ICON_LEFT, 0.5, 0)
+        glyph.Size = UDim2.fromOffset(ICON_W, ICON_W)
+        glyph.FontFace = FontKit.Bold
+        glyph.TextSize = 20
+        glyph.Text = "\194\171"
+        glyph.TextXAlignment = Enum.TextXAlignment.Center
+        glyph.TextYAlignment = Enum.TextYAlignment.Center
+        glyph.ZIndex = 4
+        glyph.Active = false
+        glyph.Parent = button
+        local label = Instance.new("TextLabel")
+        label.Name = "Label"
+        label.BackgroundTransparency = 1
+        label.AnchorPoint = Vector2.new(0, 0.5)
+        label.Position = UDim2.new(0, ICON_LEFT + ICON_W + 12, 0.5, 0)
+        label.Size = UDim2.fromOffset(90, 20)
+        label.FontFace = FontKit.SemiBold
+        label.TextSize = 14
+        label.Text = "Collapse"
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.ZIndex = 4
+        label.Active = false
+        label.Parent = button
+        table.insert(uiState.sidebarFade, label) -- zanika razem z napisami zakladek
+        uiState.sidebarToggleGlyph = glyph
+        local hovered = false
+        local function paint()
+            local color = hovered and COLORS.text or COLORS.muted
+            glyph.TextColor3 = color
+            label.TextColor3 = color
+        end
+        paint()
+        onRepaint(function()
+            button.BackgroundColor3 = COLORS.accent
+            paint()
+        end)
+        button.MouseEnter:Connect(function()
+            hovered = true
+            paint()
+            TweenService:Create(button, TWEEN_FAST, { BackgroundTransparency = 0.94 }):Play()
+        end)
+        button.MouseLeave:Connect(function()
+            hovered = false
+            paint()
+            TweenService:Create(button, TWEEN_FAST, { BackgroundTransparency = 1 }):Play()
+        end)
+        button.Activated:Connect(function()
+            if uiState.playUiSound then
+                uiState.playUiSound("click")
+            end
+            uiState.setSidebarCollapsed(not uiState.sidebarCollapsed)
+        end)
+    end
         uiState.setSidebarCollapsed(uiState.sidebarCollapsed, true)
 end
 local mainPage = Instance.new("ScrollingFrame")
@@ -3052,7 +3234,7 @@ do
     end
     uiState.homePage = makePage("HomePage")
     uiState.blacklistPage = makePage("BlacklistPage")
-    uiState.recPage = makePage("RecorderPage")
+    uiState.gamePage = makePage("GamePage")
         uiState.homePage.Visible = true
     mainPage.Visible = false
 end
@@ -3086,7 +3268,7 @@ local function createGroup(name, order, initiallyOpen, parent)
         local header = Instance.new("TextButton")
     header.Name = "GroupHeader"
     header.LayoutOrder = 0
-    header.Size = UDim2.new(1, 0, 0, 30)
+    header.Size = UDim2.new(1, 0, 0, uiState.sz(30))
     header.BackgroundColor3 = COLORS.row
     header.BorderSizePixel = 0
     header.AutoButtonColor = false
@@ -3106,7 +3288,7 @@ local function createGroup(name, order, initiallyOpen, parent)
     headerLabel.Position = UDim2.fromOffset(16, 0)
     headerLabel.BackgroundTransparency = 1
     headerLabel.FontFace = FontKit.Bold
-    headerLabel.TextSize = 16
+    headerLabel.TextSize = 13
     headerLabel.TextColor3 = COLORS.text
     headerLabel.TextXAlignment = Enum.TextXAlignment.Left
     headerLabel.Text = name
@@ -3179,18 +3361,9 @@ local function createGroup(name, order, initiallyOpen, parent)
         setIndicator(content.Visible)
         applyPad(content.Visible)
     end)
-    -- search: pozwala wyszukiwarce rozwinac zwinieta grupe
-    uiState.groupOpeners = uiState.groupOpeners or setmetatable({}, { __mode = "k" })
-    uiState.groupOpeners[content] = function(open)
-        open = open and true or false
-        if content.Visible ~= open then
-            content.Visible = open
-            setIndicator(open)
-            applyPad(open)
-        end
-    end
     return content
 end
+uiState.createGroup = createGroup
 groups.blacklist = uiState.blacklistPage groups.config = createGroup("Configuration", 0, false)
 groups.theme = createGroup("Theme", 1, false)
 uiState.visualsGroups = {}
@@ -3198,6 +3371,11 @@ uiState.visualsGroups.players =
     createGroup("Players", 1, true, uiState.visualsPage)
 uiState.visualsGroups.game =
     createGroup("Game", 2, true, uiState.visualsPage)
+uiState.gameGroups = {}
+uiState.gameGroups.maze = createGroup("Maze", 1, true, uiState.gamePage)
+uiState.gameGroups.noMansLand = createGroup("No Man's Land", 2, true, uiState.gamePage)
+uiState.gameGroups.thePit = createGroup("The Pit", 3, true, uiState.gamePage)
+uiState.gameGroups.splitSecond = createGroup("Split Second", 4, true, uiState.gamePage)
 uiState.combatGroups = {}
 uiState.combatGroups.main = uiState.homePage
 uiState.combatGroups.pvp = mainPage
@@ -3222,7 +3400,7 @@ function uiState.buildThemePicker(parent)
     title.Position = UDim2.fromOffset(12, 6)
     title.BackgroundTransparency = 1
     title.FontFace = FontKit.Medium
-    title.TextSize = 16
+    title.TextSize = 15
     title.TextColor3 = COLORS.text
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.Text = "UI theme"
@@ -3234,7 +3412,7 @@ function uiState.buildThemePicker(parent)
     current.Position = UDim2.new(1, -12, 0, 6)
     current.BackgroundTransparency = 1
     current.FontFace = FontKit.SemiBold
-    current.TextSize = 15
+    current.TextSize = 14
     current.TextColor3 = COLORS.muted
     current.TextXAlignment = Enum.TextXAlignment.Right
     current.Text = uiState.themeName
@@ -3272,7 +3450,7 @@ function uiState.buildThemePicker(parent)
         ring.Transparency = 1
         ring.Parent = swatch
         local palette = uiState.themes[name]
-        if name ~= "Custom" and palette.toggle ~= palette.accent then
+        if palette.toggle ~= palette.accent then
             swatch.BackgroundColor3 = Color3.new(1, 1, 1)
             local stripes = Instance.new("UIGradient")
             stripes.Rotation = 45
@@ -3286,83 +3464,13 @@ function uiState.buildThemePicker(parent)
             })
             stripes.Parent = swatch
         end
-        if name == "Custom" then
-                        swatch.BackgroundColor3 = Color3.new(1, 1, 1)
-            local rainbow = Instance.new("UIGradient")
-            rainbow.Rotation = 45
-            rainbow.Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 60, 60)),
-                ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 200, 60)),
-                ColorSequenceKeypoint.new(0.40, Color3.fromRGB(90, 230, 90)),
-                ColorSequenceKeypoint.new(0.60, Color3.fromRGB(60, 200, 220)),
-                ColorSequenceKeypoint.new(0.80, Color3.fromRGB(110, 110, 255)),
-                ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 80, 200)),
-            })
-            rainbow.Parent = swatch
-            local dot = Instance.new("Frame")
-            dot.AnchorPoint = Vector2.new(0.5, 0.5)
-            dot.Position = UDim2.fromScale(0.5, 0.5)
-            dot.Size = UDim2.fromOffset(12, 12)
-            dot.BackgroundColor3 = uiState.themes.Custom.accent
-            dot.BorderSizePixel = 0
-            dot.ZIndex = 5
-            dot.Active = false
-            dot:SetAttribute("NoTheme", true)
-            dot.Parent = swatch
-            addCorner(dot, 6, true)
-            uiState.customThemeDot = dot
-            local dotStroke = Instance.new("UIStroke")
-            dotStroke.Color = Color3.fromRGB(255, 255, 255)
-            dotStroke.Thickness = 1.5
-            dotStroke.Parent = dot
-        end
         swatch.Activated:Connect(function()
-            if name ~= "Custom" then
-                if uiState.closeRgbPicker then
-                    uiState.closeRgbPicker()
-                end
-                uiState.applyTheme(name)
-                saveBlacklist()
-                return
+            if uiState.closeRgbPicker then
+                uiState.closeRgbPicker()
             end
-                                    if uiState.themeName ~= "Custom" then
-                uiState.applyTheme("Custom")
-                saveBlacklist()
-            end
-            local lastApply, pending, scheduled = 0, nil, false
-            local function applyColor(color)
-                uiState.customThemeColor = color
-                uiState.themes.Custom = uiState.buildCustomTheme(color)
-                if uiState.customThemeDot then
-                    uiState.customThemeDot.BackgroundColor3 = uiState.themes.Custom.accent
-                end
-                uiState.applyTheme("Custom", true)
-                lastApply = os.clock()
-            end
-            uiState.openRgbPicker(uiState.themes.Custom.accent, swatch, function(color, final)
-                if final then
-                    pending = nil
-                    applyColor(color)
-                    saveBlacklist()
-                elseif os.clock() - lastApply >= 0.06 then
-                    applyColor(color)
-                else
-                    pending = color
-                    if not scheduled then
-                        scheduled = true
-                        task.delay(0.06, function()
-                            scheduled = false
-                            if pending then
-                                local queued = pending
-                                pending = nil
-                                applyColor(queued)
-                            end
-                        end)
-                    end
-                end
-            end)
+            uiState.applyTheme(name)
+            saveBlacklist()
         end)
-        uiState.attachTooltip(swatch, name == "Custom" and "Custom (RGB)" or name)
         swatches[name] = swatch
     end
     onRepaint(function()
@@ -3400,7 +3508,7 @@ do
         addCorner(dot, 2)
 
         local upper = string.upper(text)
-        local textW = FontKit.measure(upper, 13, FontKit.Bold, Vector2.new(300, 20)).X
+        local textW = FontKit.measure(upper, 11, FontKit.Bold, Vector2.new(300, 20)).X
 
         local label = Instance.new("TextLabel")
         label.AnchorPoint = Vector2.new(0, 0.5)
@@ -3408,7 +3516,7 @@ do
         label.Size = UDim2.fromOffset(textW + 4, 16)
         label.BackgroundTransparency = 1
         label.FontFace = FontKit.Bold
-        label.TextSize = 13
+        label.TextSize = 12
         label.TextXAlignment = Enum.TextXAlignment.Left
         label.Text = upper
         label.ZIndex = 4
@@ -3439,32 +3547,16 @@ do
 end
 uiState.buildThemePicker(groups.theme)
 end
-local splitPage = Instance.new("Frame")
-splitPage.Name = "SplitPage"
-splitPage.Position = UDim2.fromOffset(0, 0)
-splitPage.Size = UDim2.new(1, 0, 1, -8)
-splitPage.BackgroundTransparency = 1
-splitPage.Visible = false
-splitPage.ZIndex = 3
-splitPage.Parent = uiState.content
-local splitPageLayout = Instance.new("UIListLayout")
-splitPageLayout.SortOrder = Enum.SortOrder.LayoutOrder
-splitPageLayout.Padding = UDim.new(0, 4)
-splitPageLayout.Parent = splitPage
-local splitPagePadding = Instance.new("UIPadding")
-splitPagePadding.PaddingTop = UDim.new(0, 8)
-splitPagePadding.PaddingLeft = UDim.new(0, 12)
-splitPagePadding.PaddingRight = UDim.new(0, 12)
-splitPagePadding.Parent = splitPage
+-- Split Second zyje teraz w zakladce Events (grupa "Split Second")
+local splitPage = uiState.gameGroups.splitSecond
 local function repaintTabs()
     local tabTween = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
     for index, pair in ipairs({
-        { uiState.homeTab, "Main" },
+        { uiState.homeTab, "Home" },
         { mainTab, "Combat" },
         { uiState.visualsTab, "Visuals" },
-        { splitTab, "Split" },
+        { gameTab, "Events" },
         { uiState.blacklistTab, "Blacklist" },
-        { uiState.recTab, "Recorder" },
         { settingsTab, "Settings" },
     }) do
         local button, tabName = pair[1], pair[2]
@@ -3680,26 +3772,33 @@ local function setTab(name, force)
     if tabSwitched and uiState.closeAimWindow then
         uiState.closeAimWindow()
     end
+    if tabSwitched and uiState.closeSimonWindow then
+        uiState.closeSimonWindow()
+    end
+    if tabSwitched and uiState.closeChangePovWindow then
+        uiState.closeChangePovWindow()
+    end
+    if tabSwitched and uiState.closeLeaderboardWindow then
+        uiState.closeLeaderboardWindow()
+    end
         if changed and uiState.closeDropdown then
         uiState.closeDropdown()
     end
-    uiState.homePage.Visible = name == "Main"
+    uiState.homePage.Visible = name == "Home"
     mainPage.Visible = name == "Combat"
     uiState.blacklistPage.Visible = name == "Blacklist"
     uiState.visualsPage.Visible = name == "Visuals"
+    uiState.gamePage.Visible = name == "Events"
     settingsPage.Visible = name == "Settings"
-    uiState.recPage.Visible = name == "Recorder"
-    splitPage.Visible = name == "Split"
     repaintTabs()
             if changed then
         local pages = {
-            Main = uiState.homePage,
+            Home = uiState.homePage,
             Blacklist = uiState.blacklistPage,
             Combat = mainPage,
             Visuals = uiState.visualsPage,
-            Split = splitPage,
+            Events = uiState.gamePage,
             Settings = settingsPage,
-            Recorder = uiState.recPage,
         }
         local page = pages[name]
         if page then
@@ -3708,7 +3807,7 @@ local function setTab(name, force)
     end
 end
 uiState.homeTab.Activated:Connect(function()
-    setTab("Main")
+    setTab("Home")
 end)
 uiState.blacklistTab.Activated:Connect(function()
     setTab("Blacklist")
@@ -3719,14 +3818,11 @@ end)
 uiState.visualsTab.Activated:Connect(function()
     setTab("Visuals")
 end)
+gameTab.Activated:Connect(function()
+    setTab("Events")
+end)
 settingsTab.Activated:Connect(function()
     setTab("Settings")
-end)
-uiState.recTab.Activated:Connect(function()
-    setTab("Recorder")
-end)
-splitTab.Activated:Connect(function()
-    setTab("Split")
 end)
 do
     local compact = false
@@ -3780,16 +3876,19 @@ do
         return holder, scale
     end
     local ICON_SPIN = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+            uiState.titleHoverResets = uiState.titleHoverResets or {}
             local function bindHover(button, bars, holder, scale, hoverColor, hoverRotation)
         local hovered = false
-        local running = {}
-        local function play(inst, info, props)
-            local old = running[inst]
-            if old then
-                old:Cancel()
-            end
-            local tween = TweenService:Create(inst, info, props)
-            running[inst] = tween
+        local activeTweens = {}
+        local function play(instance, info, goal)
+            local tween = TweenService:Create(instance, info, goal)
+            table.insert(activeTweens, tween)
+            tween.Completed:Connect(function()
+                local index = table.find(activeTweens, tween)
+                if index then
+                    table.remove(activeTweens, index)
+                end
+            end)
             tween:Play()
         end
         local function paint(instant)
@@ -3820,24 +3919,24 @@ do
                 play(holder, ICON_SPIN, { Rotation = 0 })
             end
         end)
-        onRepaint(function()
-            paint(true)
-        end)
-        -- MouseLeave nie odpala sie, gdy UI znika pod kursorem -> natychmiastowy reset
-        -- (bez tweenow: skrypt chowajacy UI zapamietuje aktualne wartosci wlasciwosci)
-        return function()
+        -- Gdy panel sie chowa, MouseLeave sie nie wywola, wiec hover resetujemy recznie
+        -- (natychmiast, bez tweenow), zanim animacja ukrywania zapamieta stan hovera.
+        table.insert(uiState.titleHoverResets, function()
             hovered = false
-            for inst, tween in pairs(running) do
+            for _, tween in ipairs(activeTweens) do
                 tween:Cancel()
-                running[inst] = nil
             end
+            table.clear(activeTweens)
+            paint(true)
             button.BackgroundTransparency = 1
             scale.Scale = 1
             if hoverRotation then
                 holder.Rotation = 0
             end
+        end)
+        onRepaint(function()
             paint(true)
-        end
+        end)
     end
             local chevron = makeIconButton("CompactButton", -50)
     local minHolder, minScale = makeHolder(chevron)
@@ -3846,7 +3945,7 @@ do
     local plusV = makeBar(minHolder, 12, 3, 90)
     plusH.Visible = false
     plusV.Visible = false
-    local resetChevronHover = bindHover(chevron, { minBar, plusH, plusV }, minHolder, minScale)
+    bindHover(chevron, { minBar, plusH, plusV }, minHolder, minScale)
         function uiState.titleDotCompact(state)
         local compact = state and true or false
         minBar.Visible = not compact
@@ -3864,8 +3963,7 @@ do
             uiState.unloadRequest()
         end
     end)
-    uiState.attachTooltip(closeButton, "Unload the script and close the UI.")
-                        local COMPACT_TWEEN = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                            local COMPACT_TWEEN = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
     local compactRun = 0
     local function setCompact(state)
         local newState = state and true or false
@@ -3876,9 +3974,6 @@ do
         uiState.uiCompact = compact
         compactRun += 1
         local run = compactRun
-        if uiState.setAnimatedBgMinimized then
-            uiState.setAnimatedBgMinimized(compact)
-        end
         uiState.titleDotCompact(compact)
         local target = UDim2.fromOffset(uiState.frameWidth(), compact and 36 or uiState.panelH)
         if compact then
@@ -3890,6 +3985,15 @@ do
             end
             if uiState.closeAimWindow then
                 uiState.closeAimWindow()
+            end
+            if uiState.closeSimonWindow then
+                uiState.closeSimonWindow()
+            end
+            if uiState.closeChangePovWindow then
+                uiState.closeChangePovWindow()
+            end
+            if uiState.closeLeaderboardWindow then
+                uiState.closeLeaderboardWindow()
             end
             local listFrame = uiState.content:FindFirstChild("PlayerList")
             if listFrame then
@@ -3919,8 +4023,6 @@ do
                 uiState.blacklistPage.Visible = false
                 uiState.visualsPage.Visible = false
                 settingsPage.Visible = false
-                uiState.recPage.Visible = false
-                splitPage.Visible = false
             end
         end)
         tween:Play()
@@ -3929,55 +4031,26 @@ do
         setCompact(state)
     end
     chevron.Activated:Connect(function()
-        resetChevronHover()
-        if uiState.setUiShown then
-            uiState.setUiShown(false)
-            local key = uiState.uiKey
-            local keyText = key == Enum.KeyCode.Backquote and "`"
-                or (key and key.Name:gsub("(%l)(%u)", "%1 %2") or "?")
-            if uiState.notify then
-                uiState.notify("Press [ " .. keyText .. " ] to show the UI again")
-            end
-        else
-            setCompact(not compact)
+        -- to samo co klawisz Show / Hide UI (animowane ukrycie calego panelu)
+        if uiState.toggleUi then
+            uiState.toggleUi()
         end
     end)
-    uiState.attachTooltip(chevron, "Minimize the UI completely (same as the Show / Hide UI key).")
-end
+    end
 do
     local dragging = false
     local dragStart, startPos
-    local DOUBLE_CLICK_TIME = 0.35
-    local DOUBLE_CLICK_DIST = 8
-    local lastClickTime = 0
-    local lastClickPos = nil
     titleBar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch
         then
-            local now = os.clock()
-            local pos = Vector2.new(input.Position.X, input.Position.Y)
-            if lastClickPos
-                and now - lastClickTime <= DOUBLE_CLICK_TIME
-                and (pos - lastClickPos).Magnitude <= DOUBLE_CLICK_DIST
-            then
-                lastClickTime = 0
-                lastClickPos = nil
-                dragging = false
-                if uiState.setCompact then
-                    uiState.setCompact(not uiState.uiCompact)
-                end
-                return
-            end
-            lastClickTime = now
-            lastClickPos = pos
             dragging = true
             dragStart = input.Position
             startPos = frame.Position
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
                     dragging = false
-                                        uiState.panelX = frame.Position.X.Offset
+                    uiState.panelX = frame.Position.X.Offset
                     uiState.panelY = frame.Position.Y.Offset
                     saveBlacklist()
                 end
@@ -3999,6 +4072,214 @@ do
         end
     end)
 end
+-- Wspolny budowniczy suwakow: panel glowny i okna ustawien korzystaja z tego samego kodu.
+function uiState.buildSliderRow(opts)
+    local min, max, step = opts.min, opts.max, opts.step
+    local get, set = opts.get, opts.set
+    local format = opts.format or tostring
+    local onChange = opts.onChange
+    local labelWidth = opts.labelWidth or 112
+    local trackX = labelWidth + 14
+    local row = Instance.new("Frame")
+    row.Name = (opts.name or tostring(opts.text):gsub("%s", "")) .. "Row"
+    row.LayoutOrder = opts.order or 0
+    row.Size = UDim2.new(1, 0, 0, uiState.sz(30))
+    row.BackgroundColor3 = COLORS.row
+    row.BorderSizePixel = 0
+    row.ZIndex = 3
+    row.Parent = opts.parent
+    addCorner(row, 6)
+    addHover(row)
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0, labelWidth, 1, 0)
+    label.Position = UDim2.fromOffset(10, 0)
+    label.BackgroundTransparency = 1
+    label.FontFace = FontKit.Medium
+    label.TextSize = 12
+    label.TextColor3 = COLORS.text
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Text = opts.text
+    label.ZIndex = 4
+    label.Parent = row
+    local track = Instance.new("Frame")
+    track.Name = "Track"
+    track.AnchorPoint = Vector2.new(0, 0.5)
+    track.Position = UDim2.new(0, trackX, 0.5, 0)
+    track.Size = UDim2.new(1, -(trackX + 56), 0, 5)
+    track.BackgroundColor3 = COLORS.panel
+    track.BorderSizePixel = 0
+    track.ZIndex = 4
+    track.Parent = row
+    addCorner(track, 3)
+    local fill = Instance.new("Frame")
+    fill.Name = "Fill"
+    fill.Size = UDim2.fromScale(0, 1)
+    fill.BackgroundColor3 = COLORS.slider
+    fill.BorderSizePixel = 0
+    fill.ZIndex = 5
+    fill.Parent = track
+    addCorner(fill, 3)
+    local knob = Instance.new("Frame")
+    knob.Name = "Knob"
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.fromScale(0, 0.5)
+    knob.Size = UDim2.fromOffset(9, 13)
+    knob.BackgroundColor3 = COLORS.text
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 6
+    knob.Parent = track
+    addCorner(knob, 3)
+    local valueLabel = Instance.new("TextLabel")
+    valueLabel.Name = "Value"
+    valueLabel.AnchorPoint = Vector2.new(1, 0.5)
+    valueLabel.Position = UDim2.new(1, -8, 0.5, 0)
+    valueLabel.Size = UDim2.fromOffset(42, 20)
+    valueLabel.BackgroundTransparency = 1
+    valueLabel.FontFace = FontKit.SemiBold
+    valueLabel.TextSize = 12
+    valueLabel.TextColor3 = COLORS.text
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    valueLabel.ZIndex = 4
+    valueLabel.Parent = row
+    onRepaint(function()
+        row.BackgroundColor3 = COLORS.row
+        label.TextColor3 = COLORS.text
+        valueLabel.TextColor3 = COLORS.text
+        track.BackgroundColor3 = COLORS.panel
+        fill.BackgroundColor3 = COLORS.slider
+        knob.BackgroundColor3 = COLORS.text
+    end)
+    local function show()
+        local rel = (get() - min) / (max - min)
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        knob.Position = UDim2.new(rel, 0, 0.5, 0)
+        valueLabel.Text = format(get())
+    end
+    local function apply(value, final)
+        value = math.clamp(math.floor(value / step + 0.5) * step, min, max)
+        value = math.floor(value * 1000 + 0.5) / 1000
+        set(value)
+        show()
+        if onChange then
+            onChange(value, final)
+        end
+    end
+    show()
+    local hit = Instance.new("Frame")
+    hit.Name = "Hit"
+    hit.Position = UDim2.new(0, trackX - 4, 0, 0)
+    hit.Size = UDim2.new(1, -(trackX + 54), 1, 0)
+    hit.BackgroundTransparency = 1
+    hit.BorderSizePixel = 0
+    hit.Active = true
+    hit.ZIndex = 8
+    hit.Parent = row
+    local KNOB_IDLE = UDim2.fromOffset(10, 14)
+    local KNOB_HELD = UDim2.fromOffset(14, 20)
+    local dragging, dragInput, moveConn, endConn = false, nil, nil, nil
+    local function fromInput(x)
+        local rel = (x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1)
+        apply(min + math.clamp(rel, 0, 1) * (max - min), false)
+    end
+    local function stopDrag()
+        if not dragging then
+            return
+        end
+        dragging = false
+        dragInput = nil
+        if moveConn then
+            moveConn:Disconnect()
+            moveConn = nil
+        end
+        if endConn then
+            endConn:Disconnect()
+            endConn = nil
+        end
+        TweenService:Create(knob, TWEEN_FAST, { Size = KNOB_IDLE }):Play()
+        if onChange then
+            onChange(get(), true)
+        end
+        saveBlacklist()
+    end
+    hit.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1
+            and input.UserInputType ~= Enum.UserInputType.Touch
+        then
+            return
+        end
+        fromInput(input.Position.X)
+        if dragging then
+            return
+        end
+        dragging = true
+        dragInput = input
+        TweenService:Create(knob, TWEEN_FAST, { Size = KNOB_HELD }):Play()
+        moveConn = UserInputService.InputChanged:Connect(function(changed)
+            if not dragging then
+                return
+            end
+            if dragInput.UserInputType == Enum.UserInputType.MouseButton1
+                and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+            then
+                stopDrag()
+                return
+            end
+            if changed.UserInputType == Enum.UserInputType.MouseMovement
+                or changed == dragInput
+            then
+                fromInput(changed.Position.X)
+            end
+        end)
+        endConn = UserInputService.InputEnded:Connect(function(ended)
+            if ended == dragInput
+                or (dragInput.UserInputType == Enum.UserInputType.MouseButton1
+                    and ended.UserInputType == Enum.UserInputType.MouseButton1)
+            then
+                stopDrag()
+            end
+        end)
+    end)
+    return { row = row, show = show, apply = apply }
+end
+-- Jedna wspolna fabryka suwakow (zastepuje dwie rozne lokalne funkcje makeSlider).
+-- Argumenty: order, text, min, max, step, get, set, format, onChange, tip, parent, labelWidth
+-- Zwraca: row, show. Domyslny parent = Highlight Configuration.
+uiState.sliderSyncers = {}
+function uiState.makeSlider(order, text, min, max, step, get, set, format, onChange, tip, parent, labelWidth)
+    local slider = uiState.buildSliderRow({
+        order = order, text = text, min = min, max = max, step = step,
+        get = get, set = set, format = format, onChange = onChange,
+        tip = tip, parent = parent or groups.hlConfig, labelWidth = labelWidth,
+    })
+    table.insert(uiState.sliderSyncers, slider.show)
+    return slider.row, slider.show
+end
+
+uiState.toggleDependents = uiState.toggleDependents or {}
+-- Opcje podrzedne chowaja sie razem z przelacznikiem nadrzednym.
+-- Wpis: GuiObject (widoczny gdy wlaczone) albo { GuiObject, "off" } (widoczny gdy wylaczone).
+local function applyToggleDependents(button, on)
+    local rows = uiState.toggleDependents[button]
+    if not rows then
+        return
+    end
+    for _, entry in ipairs(rows) do
+        local row, mode = entry, "on"
+        if type(entry) == "table" then
+            row, mode = entry[1], entry[2] or "on"
+        end
+        if row then
+            row.Visible = (mode == "off") and not on or on
+        end
+    end
+end
+function uiState.bindDependent(button, rows)
+    if not button then
+        return
+    end
+    uiState.toggleDependents[button] = rows
+    applyToggleDependents(button, button:GetAttribute("ToggleOn") == true)
+end
 local function createToggle(name, order, initialState, parent, description, compact)
         local trackW, trackH = compact and 28 or 34, compact and 14 or 18
     local knobS, knobPad = compact and 10 or 12, compact and 2 or 3
@@ -4007,7 +4288,7 @@ local function createToggle(name, order, initialState, parent, description, comp
     local button = Instance.new("TextButton")
     button.Name = name .. "Toggle"
     button:SetAttribute("UiToggle", true)     button.LayoutOrder = order
-    button.Size = UDim2.new(1, 0, 0, compact and 24 or 30)
+    button.Size = UDim2.new(1, 0, 0, uiState.sz(compact and 24 or 30))
     button.BackgroundColor3 = COLORS.row
     button.BorderSizePixel = 0
     button.AutoButtonColor = false
@@ -4024,13 +4305,10 @@ local function createToggle(name, order, initialState, parent, description, comp
     label.BackgroundTransparency = 1
     label.Text = name
     label.FontFace = FontKit.Medium
-    label.TextSize = compact and 14 or 16
+    label.TextSize = compact and 11 or 13
     label.TextXAlignment = Enum.TextXAlignment.Left
     label.ZIndex = 4
     label.Parent = button
-    if description then
-        uiState.attachTooltip(button, description)
-    end
         local checkbox = Instance.new("Frame")
     checkbox.Name = "Checkbox"
     checkbox.AnchorPoint = Vector2.new(1, 0.5)
@@ -4068,6 +4346,8 @@ local function createToggle(name, order, initialState, parent, description, comp
     end)
     local function update(state, instant)
         toggleState = state and true or false
+        button:SetAttribute("ToggleOn", toggleState)
+        applyToggleDependents(button, toggleState)
         local knobPos = state and knobOnPos or knobOffPos
         local trackColor = state and COLORS.toggle or COLORS.switchOff
         if instant then
@@ -4132,10 +4412,10 @@ do
             local text = capturing and "..."
                 or (armed and "sure?" or uiState.keyLabel(uiState[field]))
             local width = FontKit.measure(
-                text, 14, box.FontFace, Vector2.new(200, 20)
+                text, 10, box.FontFace, Vector2.new(200, 20)
             ).X
             box.Text = text
-            box.Size = UDim2.fromOffset(math.max(22, width + 12), 20)
+            box.Size = UDim2.fromOffset(math.max(20, width + 11), 18)
             box.TextColor3 = capturing and COLORS.accent
                 or (armed and Color3.fromRGB(255, 205, 90) or COLORS.muted)
         end
@@ -4144,12 +4424,12 @@ do
         local box = Instance.new("TextButton")
         box.Name = "KeyBox"
         box.AnchorPoint = Vector2.new(1, 0.5)
-        box.Position = UDim2.new(1, -49, 0.5, 0)         box.Size = UDim2.fromOffset(22, 20)
+        box.Position = UDim2.new(1, -49, 0.5, 0)         box.Size = UDim2.fromOffset(20, 18)
         box.BackgroundColor3 = COLORS.panel
         box.BorderSizePixel = 0
         box.AutoButtonColor = false
         box.FontFace = FontKit.SemiBold
-        box.TextSize = 14
+        box.TextSize = 13
         box.TextColor3 = COLORS.muted
         box.ZIndex = 5
         box.Parent = toggleButton
@@ -4198,9 +4478,7 @@ do
                 end
             end
         end)
-        uiState.attachTooltip(box,
-            "Click twice (the 2nd click within 2 s), then press a new key or RMB / MMB. Esc cancels.")
-        uiState.keyBoxes[field] = box
+                uiState.keyBoxes[field] = box
         uiState.refreshKeyBoxes()
         return box
     end
@@ -4247,7 +4525,7 @@ do
         button.BorderSizePixel = 0
         button.AutoButtonColor = false
         button.FontFace = FontKit.Medium
-        button.TextSize = 14
+        button.TextSize = 13
         button.Text = name
         button.ZIndex = 4
         button.Parent = chipRow
@@ -4291,8 +4569,7 @@ do
             paint()
         end)
         if description then
-            uiState.attachTooltip(button, description)
-        end
+                    end
         onRepaint(function()
             paint(true)
         end)
@@ -4304,17 +4581,11 @@ do
         return button, update
     end
     uiState.aimBehindWall = false
-    uiState.threeDClickEnabled = false
-    uiState.threeDLerpSpeed = 5
     clickButton, updateClick = makeAimChip("Auto Shoot", 1, autoClickEnabled,
         "Clicks every frame while Aim lock has a visible (green) target: Pistol (hand/backpack) or Knife (hand only).")
     uiState.aimBehindWallButton, uiState.aimBehindWallUpdate = makeAimChip(
         "Wall-Check", 2, false,
         "Keeps lock-on aimed at a target behind a wall (red circle). Auto Shoot still won't fire through walls."
-    )
-    uiState.threeDClickButton, uiState.threeDClickUpdate = makeAimChip(
-        "Silent", 3, false,
-        "Like Auto Shoot, but fires Pistol FireRequest (only with Pistol in hand) at the target in the FOV circle instead of clicking. Aim lock becomes a smooth lerp."
     )
 end
 do
@@ -4376,7 +4647,7 @@ do
         button.BorderSizePixel = 0
         button.AutoButtonColor = false
         button.FontFace = FontKit.Medium
-        button.TextSize = 14
+        button.TextSize = 13
         button.Text = name
         button.ZIndex = 4
         button.Parent = row
@@ -4407,8 +4678,7 @@ do
             paintPill(pill)
         end)
         if description then
-            uiState.attachTooltip(button, description)
-        end
+                    end
         onRepaint(function()
             paintPill(pill, true)
         end)
@@ -4458,7 +4728,7 @@ do
         title.Size = UDim2.new(1, 0, 0, 20)
         title.BackgroundTransparency = 1
         title.FontFace = FontKit.Bold
-        title.TextSize = 14
+        title.TextSize = 13
         title.TextColor3 = COLORS.muted
         title.TextXAlignment = Enum.TextXAlignment.Left
         title.Text = "Highlight settings"
@@ -4611,8 +4881,7 @@ do
     onRepaint(function()
         gear.BackgroundColor3 = COLORS.panel
     end)
-    uiState.attachTooltip(gear, "Highlight settings: choose what is shown above highlighted players.")
-    local gearIcon = nil
+        local gearIcon = nil
     local gearFallback = {}
     if gearAsset then
         gearIcon = Instance.new("ImageLabel")
@@ -4735,10 +5004,10 @@ do
     aimGear.Text = ""
     aimGear.ZIndex = 4
     aimGear.Parent = hotkeyButton
+    uiState.bindDependent(hotkeyButton, { aimGear })
     addCorner(aimGear, 6)
     addPressEffect(aimGear)
-    uiState.attachTooltip(aimGear, "Aim lock settings: target part, FOV size, shoot delay.")
-    local icon
+        local icon
     local fallback = {}
     if gearAsset then
         icon = Instance.new("ImageLabel")
@@ -4852,7 +5121,7 @@ do
         title.Size = UDim2.new(1, 0, 0, 20)
         title.BackgroundTransparency = 1
         title.FontFace = FontKit.Bold
-        title.TextSize = 14
+        title.TextSize = 13
         title.TextColor3 = COLORS.muted
         title.TextXAlignment = Enum.TextXAlignment.Left
         title.Text = "Aim lock settings"
@@ -4880,7 +5149,7 @@ do
         partLabel.Position = UDim2.fromOffset(9, 0)
         partLabel.BackgroundTransparency = 1
         partLabel.FontFace = FontKit.Medium
-        partLabel.TextSize = 14
+        partLabel.TextSize = 13
         partLabel.TextColor3 = COLORS.text
         partLabel.TextXAlignment = Enum.TextXAlignment.Left
         partLabel.Text = "Target"
@@ -4921,7 +5190,7 @@ do
                 end
             end
         end
-        for index, name in ipairs({ "Head", "Torso", "Legs" }) do
+        for index, name in ipairs({ "Head", "Upper", "Torso", "Legs" }) do
             local button = Instance.new("TextButton")
             button.Name = name .. "Part"
             button.LayoutOrder = index
@@ -4930,7 +5199,7 @@ do
             button.BorderSizePixel = 0
             button.AutoButtonColor = false
             button.FontFace = FontKit.Medium
-            button.TextSize = 14
+            button.TextSize = 13
             button.Text = name
             button.ZIndex = 5
             button.Parent = partHolder
@@ -4960,182 +5229,21 @@ do
             paintPart(true)
         end)
         paintPart(true)
-        uiState.attachTooltip(partRow, "Where Aim lock points: head, torso, or legs.")
-                        local function makeSlider(order, text, min, max, step, key, format, onChange)
-            local row = Instance.new("Frame")
-            row.Name = key .. "Row"
-            row.LayoutOrder = order
-            row.Size = UDim2.new(1, 0, 0, 30)
-            row.BackgroundColor3 = COLORS.row
-            row.BorderSizePixel = 0
-            row.ZIndex = 3
-            row.Parent = win
-            addCorner(row, 6)
-            addHover(row)
-            local label = Instance.new("TextLabel")
-            label.Size = UDim2.new(0, 72, 1, 0)
-            label.Position = UDim2.fromOffset(9, 0)
-            label.BackgroundTransparency = 1
-            label.FontFace = FontKit.Medium
-            label.TextSize = 14
-            label.TextColor3 = COLORS.text
-            label.TextXAlignment = Enum.TextXAlignment.Left
-            label.Text = text
-            label.ZIndex = 4
-            label.Parent = row
-            local track = Instance.new("Frame")
-            track.Name = "Track"
-            track.AnchorPoint = Vector2.new(0, 0.5)
-            track.Position = UDim2.new(0, 84, 0.5, 0)
-            track.Size = UDim2.new(1, -134, 0, 6)
-            track.BackgroundColor3 = COLORS.panel
-            track.BorderSizePixel = 0
-            track.ZIndex = 4
-            track.Parent = row
-            addCorner(track, 3)
-            local fill = Instance.new("Frame")
-            fill.Name = "Fill"
-            fill.Size = UDim2.new(0.3, 0, 1, 0)
-            fill.BackgroundColor3 = COLORS.slider
-            fill.BorderSizePixel = 0
-            fill.ZIndex = 5
-            fill.Parent = track
-            addCorner(fill, 3)
-            local knob = Instance.new("Frame")
-            knob.Name = "Knob"
-            knob.AnchorPoint = Vector2.new(0.5, 0.5)
-            knob.Position = UDim2.new(0.3, 0, 0.5, 0)
-            knob.Size = UDim2.fromOffset(10, 14)
-            knob.BackgroundColor3 = COLORS.text
-            knob.BorderSizePixel = 0
-            knob.ZIndex = 6
-            knob.Parent = track
-            addCorner(knob, 3)
-            local valueLabel = Instance.new("TextLabel")
-            valueLabel.Name = "Value"
-            valueLabel.AnchorPoint = Vector2.new(1, 0.5)
-            valueLabel.Position = UDim2.new(1, -7, 0.5, 0)
-            valueLabel.Size = UDim2.fromOffset(44, 22)
-            valueLabel.BackgroundTransparency = 1
-            valueLabel.FontFace = FontKit.SemiBold
-            valueLabel.TextSize = 14
-            valueLabel.TextColor3 = COLORS.text
-            valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-            valueLabel.ZIndex = 4
-            valueLabel.Parent = row
-            onRepaint(function()
-                row.BackgroundColor3 = COLORS.row
-                label.TextColor3 = COLORS.text
-                valueLabel.TextColor3 = COLORS.text
-                fill.BackgroundColor3 = COLORS.slider
-                knob.BackgroundColor3 = COLORS.text
-            end)
-            local function show()
-                local value = uiState[key]
-                local rel = (value - min) / (max - min)
-                fill.Size = UDim2.new(rel, 0, 1, 0)
-                knob.Position = UDim2.new(rel, 0, 0.5, 0)
-                valueLabel.Text = format(value)
-            end
-            local function apply(value)
-                uiState[key] = math.clamp(math.floor(value / step + 0.5) * step, min, max)
-                if onChange then
-                    onChange(uiState[key])
-                end
-                show()
-            end
-                                    local hit = Instance.new("Frame")
-            hit.Name = "Hit"
-            hit.Position = UDim2.new(0, 80, 0, 0)
-            hit.Size = UDim2.new(1, -128, 1, 0)
-            hit.BackgroundTransparency = 1
-            hit.BorderSizePixel = 0
-            hit.Active = true
-            hit.ZIndex = 8
-            hit.Parent = row
-            local KNOB_IDLE = UDim2.fromOffset(10, 14)
-            local KNOB_HELD = UDim2.fromOffset(14, 20)
-            local dragging = false
-            local dragInput = nil
-            local moveConn, endConn = nil, nil
-            local function fromInput(x)
-                local rel = (x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1)
-                apply(min + math.clamp(rel, 0, 1) * (max - min))
-            end
-            local function stopDrag()
-                if not dragging then
-                    return
-                end
-                dragging = false
-                dragInput = nil
-                if moveConn then
-                    moveConn:Disconnect()
-                    moveConn = nil
-                end
-                if endConn then
-                    endConn:Disconnect()
-                    endConn = nil
-                end
-                TweenService:Create(knob, TWEEN_FAST, { Size = KNOB_IDLE }):Play()
-                saveBlacklist()
-            end
-            local function startDrag(input)
-                fromInput(input.Position.X)
-                if dragging then
-                    return
-                end
-                dragging = true
-                dragInput = input
-                TweenService:Create(knob, TWEEN_FAST, { Size = KNOB_HELD }):Play()
-                moveConn = UserInputService.InputChanged:Connect(function(changed)
-                    if not dragging then
-                        return
-                    end
-                                        if dragInput.UserInputType == Enum.UserInputType.MouseButton1
-                        and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-                    then
-                        stopDrag()
-                        return
-                    end
-                    if changed.UserInputType == Enum.UserInputType.MouseMovement
-                        or changed == dragInput
-                    then
-                        fromInput(changed.Position.X)
-                    end
-                end)
-                endConn = UserInputService.InputEnded:Connect(function(ended)
-                    if ended == dragInput
-                        or (dragInput.UserInputType == Enum.UserInputType.MouseButton1
-                            and ended.UserInputType == Enum.UserInputType.MouseButton1)
-                    then
-                        stopDrag()
-                    end
-                end)
-            end
-            hit.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1
-                    or input.UserInputType == Enum.UserInputType.Touch
-                then
-                    startDrag(input)
-                end
-            end)
-                        win:GetPropertyChangedSignal("Visible"):Connect(function()
-                if not win.Visible then
-                    stopDrag()
-                end
-            end)
-            show()
-            return show
-        end
                         local FOV_MIN, FOV_MAX = 20, 400
-        local showFov = makeSlider(2, "FOV size", FOV_MIN, FOV_MAX, 1, "fovRadius", function(value)
-            return tostring(value)
-        end, function()
-            uiState.applyFovSize()
-        end)
-        local showDelay = makeSlider(3, "Shoot delay", 0, 500, 10, "aimShootDelay", function(value)
-            return tostring(value) .. " ms"
-        end)
+        local _, showFov = uiState.makeSlider(2, "FOV size", FOV_MIN, FOV_MAX, 1,
+            function() return uiState.fovRadius end,
+            function(value) uiState.fovRadius = value end,
+            function(value)
+                return tostring(value)
+            end, function()
+                uiState.applyFovSize()
+            end, nil, win, 72)
+        local _, showDelay = uiState.makeSlider(3, "Shoot delay", 0, 500, 10,
+            function() return uiState.aimShootDelay end,
+            function(value) uiState.aimShootDelay = value end,
+            function(value)
+                return tostring(value) .. " ms"
+            end, nil, nil, win, 72)
                 function uiState.aimSettingsSync()
             paintPart(true)
             showFov()
@@ -5148,7 +5256,7 @@ do
             saveBlacklist()
         end
         function uiState.aimSettingsApply(part, delay)
-            if part == "Head" or part == "Torso" or part == "Legs" then
+            if part == "Head" or part == "Upper" or part == "Torso" or part == "Legs" then
                 uiState.aimPart = part
             end
             if delay then
@@ -5301,7 +5409,7 @@ do
     title.Size = UDim2.new(1, 0, 0, 20)
     title.BackgroundTransparency = 1
     title.FontFace = FontKit.Bold
-    title.TextSize = 14
+    title.TextSize = 13
     title.TextColor3 = COLORS.muted
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.Text = "Auto Simon settings"
@@ -5379,10 +5487,10 @@ do
     gear.Text = ""
     gear.ZIndex = 4
     gear.Parent = simonButton
+    uiState.bindDependent(simonButton, { gear })
     addCorner(gear, 6)
     addPressEffect(gear)
-    uiState.attachTooltip(gear, "Auto Simon settings: choose which commands are handled.")
-    local gearIcon
+        local gearIcon
     local gearFallback = {}
     if gearAsset then
         gearIcon = Instance.new("ImageLabel")
@@ -5585,28 +5693,88 @@ do
         return true
     end
 
+    local function buildMapWithRetry()
+        -- MazeArena and its ScreenGui can appear a few frames apart.
+        for attempt = 1, 3 do
+            local ok, built = pcall(buildMap)
+            if ok and built == true then
+                return true
+            end
+            if attempt < 3 then
+                task.wait(0.15)
+            end
+        end
+        return false
+    end
+
     local button, update = createToggle(
         "Maze ESP", 6, false, uiState.visualsGroups.game,
         "Highlights maze doors from MazeArena.MapBoardW.Map: white = green, any other (non-black) color = yellow gate. Click again to clear."
     )
     mapUpdate = update
-    button.Activated:Connect(function()
-        task.defer(function()
-            if #highlights > 0 then
-                clearHighlights()
-                update(false)
-                return
+    uiState.mazeMapOn = false
+    uiState.mazeMapSet = function(state)
+        uiState.mazeMapOn = state and true or false
+        if uiState.mazeMapOn then
+            task.defer(function()
+                uiState.mazeMapOn = buildMapWithRetry()
+                update(uiState.mazeMapOn)
+                if uiState.gameMazeUpdate then
+                    uiState.gameMazeUpdate(uiState.mazeMapOn)
+                end
+            end)
+        else
+            clearHighlights()
+            update(false)
+            if uiState.gameMazeUpdate then
+                uiState.gameMazeUpdate(false)
             end
-            local ok, built = pcall(buildMap)
-            update(ok and built == true)
-        end)
+        end
+        return uiState.mazeMapOn
+    end
+    button.Activated:Connect(function()
+        uiState.mazeMapSet(not uiState.mazeMapOn)
     end)
     -- uzywane przez 'memorize the way out' (zawsze przebudowuje highlighty)
     uiState.mazeMapBuild = function()
         task.defer(function()
-            local ok, built = pcall(buildMap)
-            update(ok and built == true)
+            uiState.mazeMapOn = buildMapWithRetry()
+            update(uiState.mazeMapOn)
+            if uiState.gameMazeUpdate then
+                uiState.gameMazeUpdate(uiState.mazeMapOn)
+            end
         end)
+    end
+end
+do
+    local mazeGameButton, mazeGameUpdate = createToggle(
+        "Maze ESP", 1, false, uiState.gameGroups.maze,
+        "Map-specific Maze ESP from the Visuals tab."
+    )
+    uiState.gameMazeUpdate = mazeGameUpdate
+    mazeGameButton.Activated:Connect(function()
+        local enabled = uiState.mazeMapSet and uiState.mazeMapSet(not uiState.mazeMapOn)
+        mazeGameUpdate(enabled == true)
+    end)
+
+    local mineGameButton, mineGameUpdate = createToggle(
+        "Mine field ESP", 1, minesEnabled, uiState.gameGroups.noMansLand,
+        "Map-specific Mine field ESP from the Visuals tab."
+    )
+    uiState.gameMineUpdate = mineGameUpdate
+    mineGameButton.Activated:Connect(function()
+        if uiState.minesSet then
+            mineGameUpdate(uiState.minesSet(not minesEnabled) == true)
+        end
+    end)
+
+    -- Maze and Mine field are now owned by the Game tab. Remove the old
+    -- duplicate rows from Visuals while keeping their runtime connections.
+    for _, rowName in ipairs({ "Maze ESPToggle", "Mine field ESPToggle" }) do
+        local oldRow = uiState.visualsGroups.game:FindFirstChild(rowName)
+        if oldRow then
+            oldRow:Destroy()
+        end
     end
 end
 do
@@ -5737,7 +5905,7 @@ do
     hexBox.BorderSizePixel = 0
     hexBox.ClearTextOnFocus = false
     hexBox.FontFace = FontKit.Medium
-    hexBox.TextSize = 16
+    hexBox.TextSize = 15
     hexBox.TextColor3 = COLORS.text
     hexBox.PlaceholderText = "#RRGGBB"
     hexBox.ZIndex = 23
@@ -5816,7 +5984,7 @@ do
         label.Size = UDim2.fromOffset(14, 20)
         label.BackgroundTransparency = 1
         label.FontFace = FontKit.SemiBold
-        label.TextSize = 15
+        label.TextSize = 14
         label.TextColor3 = channel.color
         label.Text = channel.name
         label.ZIndex = 23
@@ -5865,7 +6033,7 @@ do
         valueLabel.Size = UDim2.fromOffset(34, 20)
         valueLabel.BackgroundTransparency = 1
         valueLabel.FontFace = FontKit.SemiBold
-        valueLabel.TextSize = 15
+        valueLabel.TextSize = 14
         valueLabel.TextColor3 = COLORS.muted
         valueLabel.TextXAlignment = Enum.TextXAlignment.Right
         valueLabel.ZIndex = 23
@@ -5929,7 +6097,7 @@ do
     doneButton.BorderSizePixel = 0
     doneButton.AutoButtonColor = false
     doneButton.FontFace = FontKit.SemiBold
-    doneButton.TextSize = 15
+    doneButton.TextSize = 14
     doneButton.TextColor3 = Color3.fromRGB(255, 255, 255)
     doneButton.Text = "Done"
     doneButton.ZIndex = 23
@@ -6083,8 +6251,7 @@ do
             end
         end)
     end)
-    uiState.attachTooltip(customTile, "Custom RGB")
-end
+    end
 local COLOR_SLOTS = {
     {
         name = "Knife",
@@ -6151,7 +6318,7 @@ for slotOrder, slot in ipairs(COLOR_SLOTS) do
     nameLabel.Position = UDim2.fromOffset(10, 0)
     nameLabel.BackgroundTransparency = 1
     nameLabel.FontFace = FontKit.Medium
-    nameLabel.TextSize = 15
+    nameLabel.TextSize = 14
     nameLabel.TextColor3 = COLORS.text
     nameLabel.TextXAlignment = Enum.TextXAlignment.Left
     nameLabel.Text = slot.name
@@ -6193,170 +6360,9 @@ for slotOrder, slot in ipairs(COLOR_SLOTS) do
 end
 do
     local cfg = groups.hlConfig
-    local syncers = {}
     local KNOB_IDLE = UDim2.fromOffset(10, 14)
     local KNOB_HELD = UDim2.fromOffset(14, 20)
-    local function makeSlider(order, text, min, max, step, get, set, format, onChange, tip, parent)
-        local row = Instance.new("Frame")
-        row.Name = text:gsub("%s", "") .. "Row"
-        row.LayoutOrder = order
-        row.Size = UDim2.new(1, 0, 0, 30)
-        row.BackgroundColor3 = COLORS.row
-        row.BorderSizePixel = 0
-        row.ZIndex = 3
-        row.Parent = parent or cfg
-        addCorner(row, 6)
-        addHover(row)
-        if tip then
-            uiState.attachTooltip(row, tip)
-        end
-        local label = Instance.new("TextLabel")
-        label.Size = UDim2.new(0, 112, 1, 0)
-        label.Position = UDim2.fromOffset(10, 0)
-        label.BackgroundTransparency = 1
-        label.FontFace = FontKit.Medium
-        label.TextSize = 14
-        label.TextColor3 = COLORS.text
-        label.TextXAlignment = Enum.TextXAlignment.Left
-        label.Text = text
-        label.ZIndex = 4
-        label.Parent = row
-        local track = Instance.new("Frame")
-        track.Name = "Track"
-        track.AnchorPoint = Vector2.new(0, 0.5)
-        track.Position = UDim2.new(0, 126, 0.5, 0)
-        track.Size = UDim2.new(1, -184, 0, 6)
-        track.BackgroundColor3 = COLORS.panel
-        track.BorderSizePixel = 0
-        track.ZIndex = 4
-        track.Parent = row
-        addCorner(track, 3)
-        local fill = Instance.new("Frame")
-        fill.Name = "Fill"
-        fill.Size = UDim2.fromScale(0, 1)
-        fill.BackgroundColor3 = COLORS.slider
-        fill.BorderSizePixel = 0
-        fill.ZIndex = 5
-        fill.Parent = track
-        addCorner(fill, 3)
-        local knob = Instance.new("Frame")
-        knob.Name = "Knob"
-        knob.AnchorPoint = Vector2.new(0.5, 0.5)
-        knob.Position = UDim2.fromScale(0, 0.5)
-        knob.Size = KNOB_IDLE
-        knob.BackgroundColor3 = COLORS.text
-        knob.BorderSizePixel = 0
-        knob.ZIndex = 6
-        knob.Parent = track
-        addCorner(knob, 3)
-        local valueLabel = Instance.new("TextLabel")
-        valueLabel.Name = "Value"
-        valueLabel.AnchorPoint = Vector2.new(1, 0.5)
-        valueLabel.Position = UDim2.new(1, -8, 0.5, 0)
-        valueLabel.Size = UDim2.fromOffset(44, 22)
-        valueLabel.BackgroundTransparency = 1
-        valueLabel.FontFace = FontKit.SemiBold
-        valueLabel.TextSize = 14
-        valueLabel.TextColor3 = COLORS.text
-        valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-        valueLabel.ZIndex = 4
-        valueLabel.Parent = row
-        onRepaint(function()
-            row.BackgroundColor3 = COLORS.row
-            label.TextColor3 = COLORS.text
-            valueLabel.TextColor3 = COLORS.text
-            track.BackgroundColor3 = COLORS.panel
-            fill.BackgroundColor3 = COLORS.slider
-            knob.BackgroundColor3 = COLORS.text
-        end)
-        local function show()
-            local rel = (get() - min) / (max - min)
-            fill.Size = UDim2.new(rel, 0, 1, 0)
-            knob.Position = UDim2.new(rel, 0, 0.5, 0)
-            valueLabel.Text = format(get())
-        end
-        local function apply(value)
-            value = math.clamp(math.floor(value / step + 0.5) * step, min, max)
-            value = math.floor(value * 1000 + 0.5) / 1000
-            set(value)
-            show()
-            onChange(value, false)
-        end
-        show()
-        table.insert(syncers, show)
-        local hit = Instance.new("Frame")
-        hit.Name = "Hit"
-        hit.Position = UDim2.new(0, 122, 0, 0)
-        hit.Size = UDim2.new(1, -178, 1, 0)
-        hit.BackgroundTransparency = 1
-        hit.BorderSizePixel = 0
-        hit.Active = true
-        hit.ZIndex = 8
-        hit.Parent = row
-        local dragging, dragInput, moveConn, endConn = false, nil, nil, nil
-        local function fromInput(x)
-            local rel = (x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1)
-            apply(min + math.clamp(rel, 0, 1) * (max - min))
-        end
-        local function stopDrag()
-            if not dragging then
-                return
-            end
-            dragging = false
-            dragInput = nil
-            if moveConn then
-                moveConn:Disconnect()
-                moveConn = nil
-            end
-            if endConn then
-                endConn:Disconnect()
-                endConn = nil
-            end
-            TweenService:Create(knob, TWEEN_FAST, { Size = KNOB_IDLE }):Play()
-            onChange(get(), true)
-            saveBlacklist()
-        end
-        hit.InputBegan:Connect(function(input)
-            if input.UserInputType ~= Enum.UserInputType.MouseButton1
-                and input.UserInputType ~= Enum.UserInputType.Touch
-            then
-                return
-            end
-            fromInput(input.Position.X)
-            if dragging then
-                return
-            end
-            dragging = true
-            dragInput = input
-            TweenService:Create(knob, TWEEN_FAST, { Size = KNOB_HELD }):Play()
-            moveConn = UserInputService.InputChanged:Connect(function(changed)
-                if not dragging then
-                    return
-                end
-                if dragInput.UserInputType == Enum.UserInputType.MouseButton1
-                    and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-                then
-                    stopDrag()
-                    return
-                end
-                if changed.UserInputType == Enum.UserInputType.MouseMovement
-                    or changed == dragInput
-                then
-                    fromInput(changed.Position.X)
-                end
-            end)
-            endConn = UserInputService.InputEnded:Connect(function(ended)
-                if ended == dragInput
-                    or (dragInput.UserInputType == Enum.UserInputType.MouseButton1
-                        and ended.UserInputType == Enum.UserInputType.MouseButton1)
-                then
-                    stopDrag()
-                end
-            end)
-        end)
-        return row
-    end
-    uiState.makeSlider = makeSlider
+    local makeSlider = uiState.makeSlider -- wspolna definicja (patrz buildSliderRow)
     local function percent(v)
         return string.format("%d%%", math.floor(v * 100 + 0.5))
     end
@@ -6364,15 +6370,6 @@ do
         if uiState.applyHighlightStyle then
             uiState.applyHighlightStyle()
         end
-    end
-    function uiState.addGradientSlider(parent, order)
-        makeSlider(order, "Gradient power", 0, 3, 0.1,
-            function() return uiState.gradientPower or 1 end,
-            function(v) uiState.gradientPower = v end,
-            percent,
-            uiState.applyGradientPower,
-            "Strength of the panel's background gradient. 100% = default.",
-            parent)
     end
     function uiState.addThemeSliders(parent, order)
         makeSlider(order, "UI opacity", 0.2, 1, 0.05,
@@ -6382,18 +6379,26 @@ do
             function() uiState.applyUiOpacity() end,
             "Panel transparency. 100% = solid, lower = see-through.",
             parent)
+        makeSlider(order + 1, "UI scale", 0.7, 1.2, 0.05,
+            function() return uiState.uiSize or 1 end,
+            function(v) uiState.uiSize = v end,
+            percent,
+            function()
+                if uiState.updateBaseScale then
+                    uiState.updateBaseScale()
+                end
+            end,
+            "Size of the whole panel. 100% = sharpest text. Limited to what fits on screen.",
+            parent)
     end
     function uiState.resetThemeSliders()
         uiState.uiOpacity = 1
         uiState.applyUiOpacity()
-        for _, show in ipairs(syncers) do
-            show()
+        uiState.uiSize = 1
+        if uiState.updateBaseScale then
+            uiState.updateBaseScale()
         end
-    end
-    function uiState.resetGradientPower()
-        uiState.gradientPower = 1
-        uiState.applyGradientPower()
-        for _, show in ipairs(syncers) do
+        for _, show in ipairs(uiState.sliderSyncers) do
             show()
         end
     end
@@ -6436,7 +6441,7 @@ do
     colorLabel.Position = UDim2.fromOffset(10, 0)
     colorLabel.BackgroundTransparency = 1
     colorLabel.FontFace = FontKit.Medium
-    colorLabel.TextSize = 15
+    colorLabel.TextSize = 14
     colorLabel.TextColor3 = COLORS.text
     colorLabel.TextXAlignment = Enum.TextXAlignment.Left
     colorLabel.Text = "Name color"
@@ -6458,7 +6463,8 @@ do
     colorStroke.Color = COLORS.border
     colorStroke.Thickness = 1
     colorStroke.Parent = colorSwatch
-    uiState.attachTooltip(colorRow, "Color of the name text (used when Name matches highlight is off).")
+        -- Nazwa ma wlasny kolor tylko gdy dopasowanie do highlightu jest wylaczone.
+    uiState.bindDependent(matchButton, { { colorRow, "off" } })
     local nameSlot = {
         name = "Name color",
         get = function() return uiState.nameColor end,
@@ -6504,9 +6510,9 @@ do
     resetButton.BorderSizePixel = 0
     resetButton.AutoButtonColor = false
     resetButton.FontFace = FontKit.SemiBold
-    resetButton.TextSize = 15
+    resetButton.TextSize = 14
     resetButton.TextColor3 = COLORS.text
-    resetButton.Text = "Reset to defaults"
+    resetButton.Text = "Reset highlight settings"
     resetButton.ZIndex = 3
     resetButton.Parent = cfg
     addCorner(resetButton, 6)
@@ -6518,12 +6524,12 @@ do
         resetButton.TextColor3 = COLORS.text
     end)
     resetButton.Activated:Connect(function()
-        uiState.hlFillTransparency = 1
+        uiState.hlFillTransparency = 0.4
         uiState.hlOutlineTransparency = 0
         uiState.nameSize = 11
         uiState.nameMatchColor = true
         uiState.nameColor = Color3.fromRGB(255, 255, 255)
-        for _, show in ipairs(syncers) do
+        for _, show in ipairs(uiState.sliderSyncers) do
             show()
         end
         matchUpdate(true)
@@ -6548,15 +6554,7 @@ do
 end
 do
     local button, update = createToggle(
-        "Hide All Players", 2, uiState.hideAllPlayers == true, uiState.visualsGroups.players,
-        "Hides every other player's character on your screen. Players with a Danger highlight stay visible."
-    )
-    uiState.hideAllPlayersButton = button
-    uiState.hideAllPlayersUpdate = update
-end
-do
-    local button, update = createToggle(
-        "Free Emote Wheel", 3, uiState.emoteWheel == true, uiState.visualsGroups.players,
+        "Free Emote Wheel", 2, uiState.emoteWheel == true, uiState.visualsGroups.players,
         "Opens the game's emote wheel with the key in the box. The chosen emote is played through the server."
     )
     uiState.emoteWheelButton = button
@@ -6571,7 +6569,7 @@ blacklistButton.BackgroundColor3 = COLORS.row
 blacklistButton.BorderSizePixel = 0
 blacklistButton.AutoButtonColor = false
 blacklistButton.FontFace = FontKit.SemiBold
-blacklistButton.TextSize = 16
+blacklistButton.TextSize = 15
 blacklistButton.Text = "Blacklist"
 blacklistButton.TextColor3 = COLORS.text
 blacklistButton.ZIndex = 3
@@ -6585,10 +6583,6 @@ onRepaint(function()
     blacklistButton.BackgroundColor3 = COLORS.row
     blacklistButton.TextColor3 = COLORS.text
 end)
-local ladderFlickButton, updateLadderFlick =
-    createToggle("Auto Ladder Flick", 12, false, uiState.combatGroups.main)
-uiState.attachKeyBox(ladderFlickButton, "ladderKey", "Auto Ladder Flick")
-uiState.ladderUpdate = updateLadderFlick
 do
     local button, update = createToggle(
         "Auto Pick Ups", 13, uiState.autoPrompt == true, uiState.combatGroups.main,
@@ -6633,16 +6627,6 @@ do
         end
         stopDamp()
         local character = root.Parent
-        if not character then
-            return
-        end
-        -- build the part list once instead of GetDescendants every frame
-        local parts = {}
-        for _, d in ipairs(character:GetDescendants()) do
-            if d:IsA("BasePart") then
-                parts[#parts + 1] = d
-            end
-        end
         local startedAt = os.clock()
         local duration = (extra or 0) + KNOCKBACK_DAMP_TIME
         dampConn = RunService.Heartbeat:Connect(function()
@@ -6652,9 +6636,8 @@ do
             end
             local keep = 1 - uiState.knockbackReduce
             -- all body parts: during a ragdoll the limbs fly off on their own
-            for i = 1, #parts do
-                local part = parts[i]
-                if part.Parent and not part.Anchored then
+            for _, part in ipairs(character:GetDescendants()) do
+                if part:IsA("BasePart") and not part.Anchored then
                     local v = part.AssemblyLinearVelocity
                     part.AssemblyLinearVelocity = Vector3.new(v.X * keep, v.Y, v.Z * keep)
                 end
@@ -6792,12 +6775,14 @@ do
     end
 end
 
--- Bigger Hitboxes: powieksza HumanoidRootPart innych graczy (hitbox) do stalych 6
--- (rootpart zostaje niewidoczny, zmienia sie tylko rozmiar)
+-- Bigger Hitboxes: expands other players' HumanoidRootPart using the Combat-tab slider.
+-- Original size, transparency, and collision are restored when disabled or unloaded.
 do
-    local originals = setmetatable({}, { __mode = "k" }) -- part -> { size, canCollide }
-    local conn = nil
-    local acc = 0
+    local originals = setmetatable({}, { __mode = "k" }) -- part -> original properties
+    local watched = {}     -- player -> { root, sizeConn, teamConn }
+    local playerConns = {} -- player -> CharacterAdded connection
+    local globalConns = {}
+    local active = false
 
     local function restorePart(part)
         local data = originals[part]
@@ -6805,6 +6790,7 @@ do
         if data and part.Parent then
             pcall(function()
                 part.Size = data.size
+                part.Transparency = data.transparency
                 part.CanCollide = data.canCollide
             end)
         end
@@ -6816,77 +6802,177 @@ do
         end
     end
 
-    local function apply()
-        local size = Vector3.new(uiState.rootSize, uiState.rootSize, uiState.rootSize)
-        local seen = {}
-        for _, other in ipairs(Players:GetPlayers()) do
-            if other ~= player then
-                local char = other.Character
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                if root and root:IsA("BasePart") then
-                    if uiState.isTeammate and uiState.isTeammate(other) then
-                        restorePart(root)
-                    else
-                        seen[root] = true
-                        if not originals[root] then
-                            originals[root] = {
-                                size = root.Size,
-                                canCollide = root.CanCollide,
-                            }
-                        end
-                        if root.Size ~= size then
-                            root.Size = size
-                        end
-                        if root.CanCollide then
-                            root.CanCollide = false
-                        end
-                    end
-                end
-            end
+    -- Applies size / transparency / collision to one player's rootpart.
+    local function applyToRoot(other, root)
+        if uiState.isTeammate and uiState.isTeammate(other) then
+            restorePart(root)
+            return
         end
-        for part in pairs(originals) do
-            if not seen[part] then
-                restorePart(part)
+        if not originals[root] then
+            originals[root] = {
+                size = root.Size,
+                transparency = root.Transparency,
+                canCollide = root.CanCollide,
+            }
+        end
+        local size = Vector3.new(uiState.rootSize, uiState.rootSize, uiState.rootSize)
+        if root.Size ~= size then
+            root.Size = size
+        end
+        local wantTransparency = uiState.rootShow ~= false and 0.7 or 1
+        if root.Transparency ~= wantTransparency then
+            root.Transparency = wantTransparency
+        end
+        if root.CanCollide then
+            root.CanCollide = false
+        end
+    end
+
+    local function unwatch(other)
+        local w = watched[other]
+        if w then
+            watched[other] = nil
+            w.sizeConn:Disconnect()
+            w.teamConn:Disconnect()
+            restorePart(w.root)
+        end
+    end
+
+    -- Refresh happens ONLY when the rootpart's Size changes (GetPropertyChangedSignal).
+    local function watchRoot(other, root)
+        local w = watched[other]
+        if w and w.root == root then
+            return
+        end
+        unwatch(other)
+        watched[other] = {
+            root = root,
+            sizeConn = root:GetPropertyChangedSignal("Size"):Connect(function()
+                if uiState.rootSizeOn then
+                    pcall(applyToRoot, other, root)
+                end
+            end),
+            teamConn = other:GetPropertyChangedSignal("Team"):Connect(function()
+                if uiState.rootSizeOn then
+                    pcall(applyToRoot, other, root)
+                end
+            end),
+        }
+        pcall(applyToRoot, other, root)
+    end
+
+    local function attachPlayer(other)
+        if other == player or playerConns[other] then
+            return
+        end
+        local function onCharacter(char)
+            task.spawn(function()
+                local root = char:WaitForChild("HumanoidRootPart", 10)
+                if active and root and root:IsA("BasePart") and other.Character == char then
+                    watchRoot(other, root)
+                end
+            end)
+        end
+        playerConns[other] = other.CharacterAdded:Connect(onCharacter)
+        if other.Character then
+            onCharacter(other.Character)
+        end
+    end
+
+    local function detachPlayer(other)
+        local c = playerConns[other]
+        if c then
+            c:Disconnect()
+            playerConns[other] = nil
+        end
+        unwatch(other)
+    end
+
+    -- Re-evaluates every tracked rootpart (slider / Show Rootpart / Blacklist Team changes).
+    local function applyAll()
+        for other, w in pairs(watched) do
+            if w.root.Parent then
+                pcall(applyToRoot, other, w.root)
             end
         end
     end
 
     local function refresh()
         if uiState.rootSizeOn then
-            if not conn then
-                acc = 0
-                conn = RunService.Heartbeat:Connect(function(dt)
-                    acc += dt
-                    if acc < 0.1 then
-                        return
-                    end
-                    acc = 0
-                    pcall(apply)
-                end)
+            if not active then
+                active = true
+                globalConns[1] = Players.PlayerAdded:Connect(attachPlayer)
+                globalConns[2] = Players.PlayerRemoving:Connect(detachPlayer)
+                globalConns[3] = player:GetPropertyChangedSignal("Team"):Connect(applyAll)
+                for _, other in ipairs(Players:GetPlayers()) do
+                    attachPlayer(other)
+                end
             end
-            pcall(apply)
+            applyAll()
         else
-            if conn then
-                conn:Disconnect()
-                conn = nil
+            if active then
+                active = false
+                for _, c in ipairs(globalConns) do
+                    c:Disconnect()
+                end
+                globalConns = {}
+                for _, c in pairs(playerConns) do
+                    c:Disconnect()
+                end
+                playerConns = {}
+                for _, w in pairs(watched) do
+                    w.sizeConn:Disconnect()
+                    w.teamConn:Disconnect()
+                end
+                watched = {}
             end
             restoreAll()
         end
     end
+    uiState.rootSizeRefresh = applyAll
 
     local rootButton, rootUpdate = createToggle(
         "Bigger Hitboxes", 30, uiState.rootSizeOn, uiState.combatGroups.pvp,
-        "Enlarges other players' HumanoidRootPart to 6 studs (it stays invisible); your own character is never changed (teammates excluded when Blacklist Team is on)."
+        "Enlarges other players' HumanoidRootPart; your own character is never changed (teammates excluded when Blacklist Team is on)."
     )
+    local sizeRow = uiState.makeSlider(31, "Hitbox Size", 4, 30, 1,
+        function() return uiState.rootSize end,
+        function(v) uiState.rootSize = math.clamp(v, 4, 30) end,
+        function(v) return string.format("%d", math.floor(v + 0.5)) end,
+        function()
+            if uiState.rootSizeOn then
+                applyAll()
+            end
+        end,
+        "The square size applied to other players' HumanoidRootPart while Bigger Hitboxes is enabled.",
+        uiState.combatGroups.pvp)
+    local showRootButton, showRootUpdate = createToggle(
+        "Show Rootpart", 32, uiState.rootShow ~= false, uiState.combatGroups.pvp,
+        "Shows the enlarged rootpart (semi-transparent box). Off = the hitbox is still bigger but the part stays invisible."
+    )
+    uiState.rootShowUpdate = showRootUpdate
+    local function syncHitboxRows()
+        local on = uiState.rootSizeOn == true
+        sizeRow.Visible = on
+        showRootButton.Visible = on
+    end
+    showRootButton.Activated:Connect(function()
+        uiState.rootShow = not (uiState.rootShow ~= false)
+        showRootUpdate(uiState.rootShow)
+        if uiState.rootSizeOn then
+            applyAll()
+        end
+        saveBlacklist()
+    end)
     do
         local note = Instance.new("TextLabel")
         note.Name = "BiggerHitboxesNote"
-        note.LayoutOrder = 31
+        note.LayoutOrder = 29 -- above the Bigger Hitboxes toggle (30)
         note.Size = UDim2.new(1, 0, 0, 16)
         note.BackgroundTransparency = 1
         note.Text = "Doesnt work for gun / fists / push"
         note.FontFace = FontKit.Medium
-        note.TextSize = 14
+        note.TextSize = 13
         note.TextColor3 = COLORS.muted -- onRepaint tylko rejestruje callback, wiec kolor ustawiamy od razu
         note.TextXAlignment = Enum.TextXAlignment.Left
         note.ZIndex = 4
@@ -6901,6 +6987,7 @@ do
     function uiState.rootSizeSet(state)
         uiState.rootSizeOn = state and true or false
         rootUpdate(uiState.rootSizeOn)
+        syncHitboxRows()
         refresh()
         return uiState.rootSizeOn
     end
@@ -6912,22 +6999,19 @@ do
                 on and Color3.fromRGB(80, 220, 120) or COLORS.muted)
         end
     end)
+    syncHitboxRows()
     refresh()
 
     function uiState.rootSizeUnload()
         uiState.rootSizeOn = false
-        if conn then
-            conn:Disconnect()
-            conn = nil
-        end
-        restoreAll()
+        refresh()
     end
 end
 do
     uiState.autoPunchOn = false
     uiState.autoPunchRadius = 6
     local AP_INTERVAL = 0.2
-    local AP_TOOLS = { "Fists", "Knife", "Lockpick" }
+    local AP_TOOLS = { "Fists", "Knife" }
     local conn = nil
     local lastClick = 0
     local clicking = false
@@ -6999,20 +7083,22 @@ do
     end
 
     local punchButton, punchUpdate = createToggle(
-        "Auto Hit", 32, false, uiState.combatGroups.pvp,
-        "While Fists, Knife or Lockpick is equipped and a player is inside the radius, clicks the middle of the screen every 0.2 s."
+        "Auto Hit", 34, false, uiState.combatGroups.pvp,
+        "While Fists or Knife is equipped and a player is inside the radius, clicks the middle of the screen every 0.2 s."
     )
-    uiState.makeSlider(33, "Hit radius", 3, 30, 1,
+    local radiusRow = uiState.makeSlider(35, "Hit radius", 3, 30, 1,
         function() return uiState.autoPunchRadius end,
         function(v) uiState.autoPunchRadius = v end,
         function(v) return string.format("%d studs", math.floor(v + 0.5)) end,
         function() end,
         "How close (in studs) a player must be for Auto Hit to click.",
         uiState.combatGroups.pvp)
+    radiusRow.Visible = false -- shown only while Auto Hit is on
 
     function uiState.autoPunchSet(state)
         uiState.autoPunchOn = state and true or false
         punchUpdate(uiState.autoPunchOn)
+        radiusRow.Visible = uiState.autoPunchOn
         if conn then
             conn:Disconnect()
             conn = nil
@@ -7052,7 +7138,7 @@ dropdownLabel.Size = UDim2.new(1, -60, 1, 0)
 dropdownLabel.Position = UDim2.fromOffset(12, 0)
 dropdownLabel.BackgroundTransparency = 1
 dropdownLabel.TextColor3 = COLORS.text
-dropdownLabel.TextSize = 16
+dropdownLabel.TextSize = 15
 dropdownLabel.FontFace = FontKit.Medium
 dropdownLabel.TextXAlignment = Enum.TextXAlignment.Left
 dropdownLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -7134,7 +7220,7 @@ do
     searchBox.BackgroundTransparency = 1
     searchBox.BorderSizePixel = 0
     searchBox.FontFace = FontKit.Medium
-    searchBox.TextSize = 16
+    searchBox.TextSize = 15
     searchBox.TextColor3 = COLORS.text
     searchBox.PlaceholderText = "Search player..."
     searchBox.PlaceholderColor3 = COLORS.muted
@@ -7195,7 +7281,7 @@ do
     emptyLabel.Size = UDim2.new(1, 0, 0, 28)
     emptyLabel.BackgroundTransparency = 1
     emptyLabel.FontFace = FontKit.Regular
-    emptyLabel.TextSize = 15
+    emptyLabel.TextSize = 14
     emptyLabel.TextColor3 = COLORS.muted
     emptyLabel.Text = "No players found"
     emptyLabel.Visible = false
@@ -7218,7 +7304,7 @@ do
         option.RichText = true
         option.Text = text
         option.TextColor3 = textColor or COLORS.text
-        option.TextSize = 16
+        option.TextSize = 14
         option.FontFace = active and FontKit.SemiBold or FontKit.Medium
         option.TextXAlignment = Enum.TextXAlignment.Left
         option.TextTruncate = Enum.TextTruncate.AtEnd
@@ -7348,9 +7434,7 @@ function notify(text, textColor)
     addCorner(tint, 14)
     local tintGradient = Instance.new("UIGradient")
     tintGradient.Rotation = 135
-    tintGradient.Color = uiState.getPanelGradientColor
-        and uiState.getPanelGradientColor()
-        or ColorSequence.new(COLORS.accent)
+    tintGradient.Color = ColorSequence.new(COLORS.accent)
     tintGradient.Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0.62),
         NumberSequenceKeypoint.new(1, 0.88),
@@ -7360,7 +7444,7 @@ function notify(text, textColor)
     titleLabel.Name = "Title"
     titleLabel.BackgroundTransparency = 1
     titleLabel.FontFace = FontKit.SemiBold
-    titleLabel.TextSize = 15
+    titleLabel.TextSize = 14
     titleLabel.TextColor3 = titleColor
     titleLabel.TextXAlignment = Enum.TextXAlignment.Left
     titleLabel.Text = title
@@ -7386,7 +7470,7 @@ function notify(text, textColor)
         subLabel.Size = UDim2.new(1, -32, 0, 14)
         subLabel.BackgroundTransparency = 1
         subLabel.FontFace = FontKit.Medium
-        subLabel.TextSize = 13
+        subLabel.TextSize = 12
         subLabel.TextColor3 = subtitleColor
         subLabel.TextXAlignment = Enum.TextXAlignment.Left
         subLabel.Text = subtitle
@@ -7473,7 +7557,7 @@ do
 local splitButton, updateSplit =
     createToggle("Auto Split Second", 1, autoSplitSecondEnabled, splitPage)
 local manualButton, updateManual =
-    createToggle("Manual", 2, false, splitPage)
+    createToggle("Split: Manual", 2, false, splitPage)
 uiState.splitUpdate = updateSplit
 uiState.manualUpdate = updateManual
 local splitManualMode = false
@@ -7483,7 +7567,7 @@ splitHintLabel.LayoutOrder = 0
 splitHintLabel.Size = UDim2.new(1, 0, 0, 22)
 splitHintLabel.BackgroundTransparency = 1
 splitHintLabel.FontFace = FontKit.Medium
-splitHintLabel.TextSize = 14
+splitHintLabel.TextSize = 13
 splitHintLabel.TextColor3 = COLORS.muted
 splitHintLabel.TextXAlignment = Enum.TextXAlignment.Left
 splitHintLabel.Text = "Move your cursor over the split second button!"
@@ -7506,7 +7590,7 @@ targetLabel.Size = UDim2.new(0, 80, 1, 0)
 targetLabel.Position = UDim2.fromOffset(10, 0)
 targetLabel.BackgroundTransparency = 1
 targetLabel.FontFace = FontKit.Medium
-targetLabel.TextSize = 16
+targetLabel.TextSize = 15
 targetLabel.TextColor3 = COLORS.text
 targetLabel.TextXAlignment = Enum.TextXAlignment.Left
 targetLabel.Text = "Target"
@@ -7520,7 +7604,7 @@ targetBox.Size = UDim2.new(0, 110, 0, 22)
 targetBox.BackgroundColor3 = COLORS.panel
 targetBox.BorderSizePixel = 0
 targetBox.FontFace = FontKit.Medium
-targetBox.TextSize = 15
+targetBox.TextSize = 14
 targetBox.TextColor3 = COLORS.text
 targetBox.PlaceholderText = "e.g. 88.8"
 targetBox.PlaceholderColor3 = COLORS.muted
@@ -7536,7 +7620,7 @@ splitDebugLabel.LayoutOrder = 4
 splitDebugLabel.Size = UDim2.new(1, 0, 0, 22)
 splitDebugLabel.BackgroundTransparency = 1
 splitDebugLabel.FontFace = FontKit.Medium
-splitDebugLabel.TextSize = 14
+splitDebugLabel.TextSize = 13
 splitDebugLabel.TextColor3 = COLORS.muted
 splitDebugLabel.TextXAlignment = Enum.TextXAlignment.Left
 splitDebugLabel.Text = "Clock: (none)"
@@ -7551,7 +7635,7 @@ splitCommandDebug.LayoutOrder = 5
 splitCommandDebug.Size = UDim2.new(1, 0, 0, 22)
 splitCommandDebug.BackgroundTransparency = 1
 splitCommandDebug.FontFace = FontKit.Medium
-splitCommandDebug.TextSize = 14
+splitCommandDebug.TextSize = 13
 splitCommandDebug.TextColor3 = COLORS.muted
 splitCommandDebug.TextXAlignment = Enum.TextXAlignment.Left
 splitCommandDebug.Text = "Command: -"
@@ -7566,7 +7650,7 @@ splitStatusLabel.LayoutOrder = 6
 splitStatusLabel.Size = UDim2.new(1, 0, 0, 22)
 splitStatusLabel.BackgroundTransparency = 1
 splitStatusLabel.FontFace = FontKit.Medium
-splitStatusLabel.TextSize = 14
+splitStatusLabel.TextSize = 13
 splitStatusLabel.TextColor3 = COLORS.muted
 splitStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 splitStatusLabel.Text = "Status: -"
@@ -7576,7 +7660,7 @@ onRepaint(function()
     splitStatusLabel.TextColor3 = COLORS.muted
 end)
 local offsetButton, updateOffset =
-    createToggle("Offset", 7, false, splitPage)
+    createToggle("Split: Offset", 7, false, splitPage)
 local splitOffsetEnabled = false
 local splitOffset = 0
 local OFFSET_MIN, OFFSET_MAX, OFFSET_STEP = -0.10, 0.10, 0.01
@@ -7594,7 +7678,7 @@ offsetLabel.Size = UDim2.new(0, 56, 1, 0)
 offsetLabel.Position = UDim2.fromOffset(10, 0)
 offsetLabel.BackgroundTransparency = 1
 offsetLabel.FontFace = FontKit.Medium
-offsetLabel.TextSize = 16
+offsetLabel.TextSize = 15
 offsetLabel.TextColor3 = COLORS.text
 offsetLabel.TextXAlignment = Enum.TextXAlignment.Left
 offsetLabel.Text = "Offset"
@@ -7636,7 +7720,7 @@ offsetValue.Position = UDim2.new(1, -8, 0.5, 0)
 offsetValue.Size = UDim2.new(0, 55, 0, 22)
 offsetValue.BackgroundTransparency = 1
 offsetValue.FontFace = FontKit.SemiBold
-offsetValue.TextSize = 15
+offsetValue.TextSize = 14
 offsetValue.TextColor3 = COLORS.text
 offsetValue.TextXAlignment = Enum.TextXAlignment.Right
 offsetValue.Text = "+0.00"
@@ -7888,6 +7972,16 @@ function uiState.aimPartPoint(targetRoot, camera)
         if head and head:IsA("BasePart") then
             return head.Position, false
         end
+    elseif mode == "Upper" and character then
+        local upper = character:FindFirstChild("UpperTorso")
+        if upper and upper:IsA("BasePart") then
+            return upper.Position + Vector3.yAxis * 0.35, false
+        end
+        local torso = character:FindFirstChild("Torso")
+        if torso and torso:IsA("BasePart") then
+            return torso.Position + Vector3.yAxis * 0.6, false
+        end
+        return targetRoot.Position + Vector3.yAxis * 0.9, false
     elseif mode == "Legs" and character then
         local sum, count = Vector3.zero, 0
         for _, name in ipairs(uiState.aimLegParts) do
@@ -7903,24 +7997,24 @@ function uiState.aimPartPoint(targetRoot, camera)
     end
     return targetRoot.Position, true
 end
-function uiState.aimAtTarget(targetRoot, camera)
-    if uiState.threeDClickEnabled then
-        local now = os.clock()
-        local dt = math.clamp(now - (uiState.threeDLastAim or now), 0, 0.1)
-        uiState.threeDLastAim = now
-        local velocity3 = targetRoot.AssemblyLinearVelocity
-        local lead3 = velocity3 * 0.06
-        if lead3.Magnitude > 3 then
-            lead3 = lead3.Unit * 3
-        end
-        local point3 = uiState.aimPartPoint(targetRoot, camera)
-        local origin3 = camera.CFrame.Position
-        local goal = CFrame.lookAt(origin3, point3 + lead3, Vector3.yAxis)
-        local alpha = 1 - math.exp(-uiState.threeDLerpSpeed * dt)
-        camera.CFrame = camera.CFrame:Lerp(goal, alpha)
-        uiState.aimOnTarget = true
-        return
+function uiState.legacyAimAtTarget(targetRoot, camera)
+    local velocity = targetRoot.AssemblyLinearVelocity
+    local lead = velocity * 0.06
+    if lead.Magnitude > 3 then
+        lead = lead.Unit * 3
     end
+    local point, isTorso = uiState.aimPartPoint(targetRoot, camera)
+    local aimPoint = point + lead
+        - camera.CFrame.RightVector * LOCK_LEFT_OFFSET
+    if isTorso then
+        aimPoint = aimPoint - Vector3.yAxis * LOCK_DOWN_OFFSET
+    end
+    local origin = camera.CFrame.Position
+    camera.CFrame = CFrame.lookAt(origin, aimPoint, Vector3.yAxis)
+    uiState.aimOnTarget = true
+    uiState.aimedThisFrame = true
+end
+function uiState.aimAtTarget(targetRoot, camera)
     local velocity = targetRoot.AssemblyLinearVelocity
     local lead = velocity * 0.06
     if lead.Magnitude > 3 then
@@ -8337,28 +8431,7 @@ do
         notifyToggle("Notifications shown", "Notifications hidden",
             notificationsEnabled)
     end)
-        local animBgButton, updateAnimBg =
-        createToggle("Background Gradient", 4, uiState.animatedBg, groups.config)
-    animBgButton.Activated:Connect(function()
-        uiState.setAnimatedBg(not uiState.animatedBg)
-        updateAnimBg(uiState.animatedBg)
-        saveBlacklist()
-        notifyToggle("Background gradient on", "Background gradient off",
-            uiState.animatedBg)
-    end)
-    uiState.addGradientSlider(groups.config, 5)
     uiState.addThemeSliders(groups.theme, 2)
-        do
-        local glowButton, updateGlow =
-            createToggle("UI Glow", 6, uiState.uiGlow, groups.config,
-                "Soft bloom glow around the panel in the theme's accent color.")
-        glowButton.Activated:Connect(function()
-            uiState.setUiGlow(not uiState.uiGlow)
-            updateGlow(uiState.uiGlow)
-            saveBlacklist()
-            notifyToggle("UI glow on", "UI glow off", uiState.uiGlow)
-        end)
-    end
         uiState.hlBlacklistButton, uiState.updateHlBlacklist =
         createToggle("Highlight Blacklist", 3, uiState.highlightBlacklist,
             uiState.blacklistPage,
@@ -8407,6 +8480,9 @@ do
         teamModeButton.Activated:Connect(function()
             uiState.teamMode = not uiState.teamMode
             updateTeamMode(uiState.teamMode)
+            if uiState.rootSizeRefresh then
+                uiState.rootSizeRefresh()
+            end
             saveBlacklist()
             notifyToggle("Blacklist Team on: " .. countTeammates() .. " teammates matched",
                 "Blacklist Team off", uiState.teamMode)
@@ -8473,7 +8549,7 @@ do
         header.Size = UDim2.new(1, 0, 0, 16)
         header.BackgroundTransparency = 1
         header.FontFace = FontKit.SemiBold
-        header.TextSize = 13
+        header.TextSize = 12
         header.TextColor3 = COLORS.muted
         header.TextXAlignment = Enum.TextXAlignment.Left
         header.Text = "SAVED BLACKLIST (" .. #names .. ")"
@@ -8488,7 +8564,7 @@ do
             empty.Size = UDim2.new(1, 0, 0, 18)
             empty.BackgroundTransparency = 1
             empty.FontFace = FontKit.Regular
-            empty.TextSize = 15
+            empty.TextSize = 14
             empty.TextColor3 = COLORS.muted
             empty.TextXAlignment = Enum.TextXAlignment.Left
             empty.Text = "No saved players"
@@ -8505,7 +8581,7 @@ do
             row.BorderSizePixel = 0
             row.AutoButtonColor = true
             row.FontFace = FontKit.Medium
-            row.TextSize = 14
+            row.TextSize = 13
             row.TextColor3 = Color3.fromRGB(255, 150, 160)
             row.TextXAlignment = Enum.TextXAlignment.Left
             row.TextTruncate = Enum.TextTruncate.AtEnd
@@ -8786,7 +8862,7 @@ local function updatePlayerInventory(targetPlayer)
         empty.Size = UDim2.new(1, 0, 0, 18)
         empty.BackgroundTransparency = 1
         empty.FontFace = FontKit.Regular
-        empty.TextSize = 16
+        empty.TextSize = 15
         empty.TextColor3 = Color3.fromRGB(170, 170, 170)
         empty.TextStrokeTransparency = 0.5
         empty.Text = "(empty)"
@@ -8798,7 +8874,7 @@ local function updatePlayerInventory(targetPlayer)
         label.LayoutOrder = index
         label.Size = UDim2.fromOffset(0, 14)
         label.AutomaticSize = Enum.AutomaticSize.X         label.FontFace = FontKit.SemiBold
-        label.TextSize = 13
+        label.TextSize = 12
         label.TextColor3 = uiState.toolColor(name)
         label.TextStrokeColor3 = Color3.new(0, 0, 0)
         label.TextStrokeTransparency = 0.3         label.Text = counts[name] > 1 and (name .. " x" .. counts[name]) or name
@@ -9259,40 +9335,103 @@ Players.PlayerRemoving:Connect(function(targetPlayer)
     end
 end)
 local roleHighlights = {} local seekerObjects = {}
+-- Seeker highlight: bez sledzenia zdarzen na obiektach. Jedno skanowanie workspace
+-- odpala sie tylko po komunikacie "The seeker has been released."
 do
-local seekerNameCache, seekerNameCacheSize = {}, 0
-local function isSeekerName(name)
-    local cached = seekerNameCache[name]
-    if cached == nil then
-        if seekerNameCacheSize > 5000 then
-            seekerNameCache, seekerNameCacheSize = {}, 0
+local SEEKER_ANNOUNCE_PHRASE = "the seeker has been released"
+local SEEKER_SCAN_DELAY = 0.5   -- sekundy po komunikacie (gra musi ustawic Adornee)
+local SEEKER_SCAN_COOLDOWN = 3  -- ten sam komunikat z kilku kanalow = jedno skanowanie
+local lastSeekerScan = 0
+-- Bomba: odswiezenie tylko po komunikacie "... PLANTED A BOMB ..." i po Remotes.Game.BombHolderChanged
+local BOMB_ANNOUNCE_PHRASE = "planted a bomb"
+local BOMB_REFRESH_DELAY = 0.2  -- sekundy: gra musi przeniesc bombe do plecaka/postaci
+local bombRefreshPending = false
+local function requestBombRefresh()
+    if bombRefreshPending then
+        return
+    end
+    bombRefreshPending = true
+    task.delay(BOMB_REFRESH_DELAY, function()
+        bombRefreshPending = false
+        if refreshRoleHighlights then
+            refreshRoleHighlights()
         end
-        cached = SEEKER_OBJECT_NAMES[name:lower()] == true
-        seekerNameCache[name] = cached
-        seekerNameCacheSize += 1
-    end
-    return cached
+    end)
 end
-local function trackSeekerObject(inst)
-    if not isSeekerName(inst.Name) then
+local function scanSeekerObjects()
+    table.clear(seekerObjects)
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if SEEKER_OBJECT_NAMES[inst.Name:lower()] then
+            seekerObjects[inst] = true
+        end
+    end
+    if refreshRoleHighlights then
+        refreshRoleHighlights()
+    end
+end
+local function onPossibleAnnouncement(text)
+    if type(text) ~= "string" then
         return
     end
-    if seekerObjects[inst] then
+    local lowered = text:lower()
+    if lowered:find(BOMB_ANNOUNCE_PHRASE, 1, true) then
+        requestBombRefresh()
         return
     end
-    -- only remember the object; the highlight is refreshed by the
-    -- "the seeker has been released." announcement (see Warden Announce section)
-    seekerObjects[inst] = true
-end
-for _, inst in ipairs(workspace:GetDescendants()) do
-    trackSeekerObject(inst)
-end
-workspace.DescendantAdded:Connect(trackSeekerObject)
-workspace.DescendantRemoving:Connect(function(inst)
-    if seekerObjects[inst] then
-        seekerObjects[inst] = nil
+    if not lowered:find(SEEKER_ANNOUNCE_PHRASE, 1, true) then
+        return
     end
+    local now = os.clock()
+    if now - lastSeekerScan < SEEKER_SCAN_COOLDOWN then
+        return
+    end
+    lastSeekerScan = now
+    task.delay(SEEKER_SCAN_DELAY, scanSeekerObjects)
+end
+-- Kanal 1: RemoteEvent-y (np. Remotes.Simon.WardenAnnounce, argument tekstowy)
+task.spawn(function()
+    local ok, remotes = pcall(function()
+        return game:GetService("ReplicatedStorage"):WaitForChild("Remotes", 10)
+    end)
+    if not ok or not remotes then
+        return
+    end
+    local function hookRemote(inst)
+        if inst:IsA("RemoteEvent") then
+            if inst.Name == "BombHolderChanged" then
+                inst.OnClientEvent:Connect(function()
+                    requestBombRefresh()
+                end)
+            end
+            inst.OnClientEvent:Connect(function(...)
+                for i = 1, select("#", ...) do
+                    onPossibleAnnouncement((select(i, ...)))
+                end
+            end)
+        end
+    end
+    for _, inst in ipairs(remotes:GetDescendants()) do
+        hookRemote(inst)
+    end
+    remotes.DescendantAdded:Connect(hookRemote)
 end)
+-- Kanal 2: tekst na ekranie (gdy komunikat idzie przez GUI, a nie remote)
+local function hookLabel(inst)
+    if inst:IsA("TextLabel") then
+        inst:GetPropertyChangedSignal("Text"):Connect(function()
+            onPossibleAnnouncement(inst.Text)
+        end)
+        onPossibleAnnouncement(inst.Text)
+    end
+end
+for _, inst in ipairs(playerGui:GetDescendants()) do
+    if inst:IsA("TextLabel") then
+        inst:GetPropertyChangedSignal("Text"):Connect(function()
+            onPossibleAnnouncement(inst.Text)
+        end)
+    end
+end
+playerGui.DescendantAdded:Connect(hookLabel)
 end
 local function getWeaponColor(targetPlayer)
     local found = {}
@@ -9300,21 +9439,14 @@ local function getWeaponColor(targetPlayer)
         if not container then
             return
         end
-        for _, item in ipairs(container:GetChildren()) do
-                local name = item.Name:lower()
-                if name == "hotpotatobomb" then
-                    found["hotpotatobomb"] = true
-                elseif item:IsA("Tool") then
-                    found[name] = true
-                end
-            end
-            -- separate (native, recursive) check for a nested bomb
-            if not found["hotpotatobomb"]
-                and (container:FindFirstChild("HotPotatoBomb", true)
-                    or container:FindFirstChild("hotpotatobomb", true))
-            then
+        for _, item in ipairs(container:GetDescendants()) do
+            local name = item.Name:lower()
+                                    if name == "hotpotatobomb" then
                 found["hotpotatobomb"] = true
+            elseif item:IsA("Tool") then
+                                                found[name] = true
             end
+        end
     end
     scan(targetPlayer:FindFirstChildOfClass("Backpack"))
     scan(targetPlayer.Character)
@@ -9334,21 +9466,14 @@ local function getWeaponRole(targetPlayer)
         if not container then
             return
         end
-        for _, item in ipairs(container:GetChildren()) do
-                local name = item.Name:lower()
-                if name == "hotpotatobomb" then
-                    found["hotpotatobomb"] = true
-                elseif item:IsA("Tool") then
-                    found[name] = true
-                end
-            end
-            -- separate (native, recursive) check for a nested bomb
-            if not found["hotpotatobomb"]
-                and (container:FindFirstChild("HotPotatoBomb", true)
-                    or container:FindFirstChild("hotpotatobomb", true))
-            then
+        for _, item in ipairs(container:GetDescendants()) do
+            local name = item.Name:lower()
+                                    if name == "hotpotatobomb" then
                 found["hotpotatobomb"] = true
+            elseif item:IsA("Tool") then
+                                                found[name] = true
             end
+        end
     end
     scan(targetPlayer:FindFirstChildOfClass("Backpack"))
     scan(targetPlayer.Character)
@@ -9361,6 +9486,116 @@ local function getWeaponRole(targetPlayer)
         end
     end
     return nil
+end
+do
+-- Fill tylko za sciana: outline widoczny zawsze, fill tylko gdy gracz jest zasloniety
+uiState.hlFillOnlyBehindWall = true
+uiState.hlBehindWall = setmetatable({}, { __mode = "k" })
+local wallParams = RaycastParams.new()
+wallParams.FilterType = Enum.RaycastFilterType.Exclude
+wallParams.IgnoreWater = true
+wallParams.RespectCanCollide = true
+local function adorneeCharacter(adornee)
+    if adornee:IsA("Model") then
+        return adornee
+    end
+    return adornee:FindFirstAncestorOfClass("Model")
+end
+local function isAdorneeBehindWall(adornee, camera, ignoreList)
+    local character = adorneeCharacter(adornee)
+    local origin = camera.CFrame.Position
+    local points = {}
+    if character then
+        for _, name in ipairs({ "Head", "HumanoidRootPart" }) do
+            local part = character:FindFirstChild(name)
+            if part and part:IsA("BasePart") then
+                table.insert(points, part.Position)
+            end
+        end
+    end
+    if #points == 0 then
+        if adornee:IsA("BasePart") then
+            table.insert(points, adornee.Position)
+        else
+            return false
+        end
+    end
+    wallParams.FilterDescendantsInstances = ignoreList
+    for _, point in ipairs(points) do
+        local result = workspace:Raycast(origin, point - origin, wallParams)
+        if result == nil then
+            return false -- jakikolwiek punkt widoczny = gracz nie jest za sciana
+        end
+    end
+    return true
+end
+function uiState.roleFillFor(adornee)
+    if not uiState.hlFillOnlyBehindWall then
+        return uiState.hlFillTransparency
+    end
+    if uiState.hlBehindWall[adornee] then
+        return uiState.hlFillTransparency
+    end
+    return 1
+end
+-- Rozlozone w czasie: stala liczba graczy na klatke (round-robin), cache listy ignorowanych,
+-- pomijanie graczy poza ekranem. Koszt nie rosnie z liczba graczy.
+uiState.hlWallPlayersPerFrame = 2
+local ignoreList, ignoreAt = {}, 0
+local queue, queueIndex = {}, 1
+RunService.Heartbeat:Connect(function()
+    if not uiState.hlFillOnlyBehindWall then
+        return
+    end
+    local camera = workspace.CurrentCamera
+    if not camera then
+        return
+    end
+    local now = os.clock()
+    if now - ignoreAt > 1 then
+        ignoreAt = now
+        ignoreList = {}
+        for _, other in ipairs(Players:GetPlayers()) do
+            if other.Character then
+                table.insert(ignoreList, other.Character)
+            end
+        end
+    end
+    if queueIndex > #queue then
+        queue, queueIndex = {}, 1
+        for adornee in pairs(roleHighlights) do
+            table.insert(queue, adornee)
+        end
+        if #queue == 0 then
+            return
+        end
+    end
+    local budget = uiState.hlWallPlayersPerFrame
+    while budget > 0 and queueIndex <= #queue do
+        local adornee = queue[queueIndex]
+        queueIndex = queueIndex + 1
+        local highlight = roleHighlights[adornee]
+        if highlight and adornee.Parent then
+            local character = adorneeCharacter(adornee)
+            local root = character and character:FindFirstChild("HumanoidRootPart")
+                or (adornee:IsA("BasePart") and adornee or nil)
+            local onScreen = true
+            if root then
+                local _, visibleOnScreen = camera:WorldToViewportPoint(root.Position)
+                onScreen = visibleOnScreen
+            end
+            if onScreen then
+                budget = budget - 1
+                uiState.hlBehindWall[adornee] =
+                    isAdorneeBehindWall(adornee, camera, ignoreList)
+                local want = uiState.roleFillFor(adornee)
+                if highlight.FillTransparency ~= want then
+                    highlight.FillTransparency = want
+                end
+            end
+        end
+    end
+end)
 end
 local function removeRoleHighlight(adornee)
     local highlight = roleHighlights[adornee]
@@ -9386,12 +9621,12 @@ local function applyRoleHighlight(adornee, color)
     end
     highlight.FillColor = color
     highlight.OutlineColor = color
-    highlight.FillTransparency = uiState.hlFillTransparency
+    highlight.FillTransparency = uiState.roleFillFor(adornee)
     highlight.OutlineTransparency = uiState.hlOutlineTransparency
 end
 function uiState.applyHighlightStyle()
-    for _, h in pairs(roleHighlights) do
-        h.FillTransparency = uiState.hlFillTransparency
+    for adornee, h in pairs(roleHighlights) do
+        h.FillTransparency = uiState.roleFillFor(adornee)
         h.OutlineTransparency = uiState.hlOutlineTransparency
     end
     if uiState.applyScrapHighlightStyle then
@@ -9571,13 +9806,13 @@ local function disconnectAll(list)
     end
 end
 local function isRelevantRoleObject(inst)
+    if inst.Name:lower() == "hotpotatobomb" then
+        return false -- bomba odswiezana tylko komunikatem i BombHolderChanged
+    end
     if inst:IsA("Tool") then
         return true
     end
-    if inst.Name == "ForceField" then
-        return true
-    end
-    return inst.Name:lower() == "hotpotatobomb"
+    return inst.Name == "ForceField"
 end
 local function watchCharacter(targetPlayer, character)
     disconnectAll(characterConnections[targetPlayer])
@@ -9796,7 +10031,7 @@ do
             text.Size = UDim2.fromScale(1, 1)
             text.BackgroundTransparency = 1
             text.FontFace = FontKit.Bold
-            text.TextSize = 13
+            text.TextSize = 14
             text.TextStrokeColor3 = Color3.new(0, 0, 0)
             text.TextStrokeTransparency = 0.15
             text.TextTruncate = Enum.TextTruncate.AtEnd
@@ -9816,9 +10051,11 @@ do
             return
         end
         local wanted = {}
-        for _, inst in ipairs(uiState.wsIndex.get("trap")) do
-            if inst:IsDescendantOf(workspace)
-                and inst.Name:lower():find("beartrap_", 1, true)
+        -- jednorazowy skan workspace (wsIndex usypia po 10 s bez uzycia i po wznowieniu
+        -- skanuje asynchronicznie, wiec nie nadaje sie do pojedynczego odswiezenia)
+        for _, inst in ipairs(workspace:GetDescendants()) do
+            if inst.Name:lower():find("beartrap_", 1, true)
+                and (inst:IsA("BasePart") or inst:IsA("Model"))
             then
                 local targetPlayer = getPlayerFromTrapName(inst.Name)
                 if targetPlayer and not isBlacklisted(targetPlayer) then
@@ -9846,7 +10083,8 @@ do
     function uiState.refreshBeartraps()
         updateBeartraps()
     end
-    -- odswiezanie od razu po postawieniu pulapki (BearTrapEffect: "TrapPlaced")
+    -- Odswiezanie tylko po Remotes.Game.BearTrapEffect z pierwszym argumentem "TrapPlaced"
+    local trapRefreshPending = false
     task.spawn(function()
         local ok, remote = pcall(function()
             return game:GetService("ReplicatedStorage")
@@ -9854,28 +10092,23 @@ do
                 :WaitForChild("Game", 10)
                 :WaitForChild("BearTrapEffect", 10)
         end)
-        if not (ok and remote) then
+        if not ok or not remote then
             return
         end
-        local conn = remote.OnClientEvent:Connect(function(kind)
-            if kind ~= "TrapPlaced" or not uiState.beartrapHighlight then
+        remote.OnClientEvent:Connect(function(action)
+            if action ~= "TrapPlaced" or trapRefreshPending then
                 return
             end
-            -- krotkie opoznienie: model pulapki musi pojawic sie w workspace
-            task.delay(0.2, function()
-                if gui.Parent then
-                    updateBeartraps()
-                end
+            trapRefreshPending = true
+            task.delay(0.3, function() -- gra musi utworzyc obiekt pulapki
+                trapRefreshPending = false
+                updateBeartraps()
             end)
         end)
-        while gui.Parent do
-            task.wait(1)
-        end
-        conn:Disconnect()
     end)
     local beartrapButton, updateBeartrapToggle =
         createToggle("Beartraps ESP", 7, uiState.beartrapHighlight, uiState.visualsGroups.game,
-            "Highlights and labels beartraps with the owner's name. Refreshes once each time a trap is placed.")
+            "Highlights and labels beartraps with the owner's name. Refreshes when a trap is placed.")
     beartrapButton.Activated:Connect(function()
         uiState.beartrapHighlight = not uiState.beartrapHighlight
         updateBeartrapToggle(uiState.beartrapHighlight)
@@ -10143,7 +10376,7 @@ local function applyScrapHighlight(inst)
             text.BackgroundTransparency = 0.4
             text.BorderSizePixel = 0
             text.FontFace = FontKit.Medium
-            text.TextSize = 12
+            text.TextSize = 13
             text.TextColor3 = SCRAP_COLOR
             text.TextStrokeTransparency = 0.6
             text.TextTruncate = Enum.TextTruncate.AtEnd
@@ -10158,57 +10391,22 @@ local function applyScrapHighlight(inst)
         end
     end
 end
--- index of scrap candidates, kept up to date through DescendantAdded/Removing
--- (same idea as the beartrap index) instead of GetDescendants every 2 s
-local scrapIndex = {}
-local scrapIndexFolder = nil
-local scrapIndexConns = {}
-local function classifyScrap(inst)
-    if inst:IsA("Model")
-        or (inst:IsA("BasePart") and not inst:FindFirstAncestorOfClass("Model"))
-    then
-        scrapIndex[inst] = true
-    end
-end
-local function stopScrapIndex()
-    for _, connection in ipairs(scrapIndexConns) do
-        connection:Disconnect()
-    end
-    table.clear(scrapIndexConns)
-    table.clear(scrapIndex)
-    scrapIndexFolder = nil
-end
-local function syncScrapIndex(folder)
-    stopScrapIndex()
-    if not folder then
-        return
-    end
-    scrapIndexFolder = folder
-    scrapIndexConns[1] = folder.DescendantAdded:Connect(classifyScrap)
-    scrapIndexConns[2] = folder.DescendantRemoving:Connect(function(inst)
-        scrapIndex[inst] = nil
-    end)
-    for _, inst in ipairs(folder:GetDescendants()) do
-        classifyScrap(inst)
-    end
-end
 local function updateScrapHighlights()
-    for inst in pairs(scrapHighlights) do
+        for inst in pairs(scrapHighlights) do
         if not inst:IsDescendantOf(workspace) then
             removeScrapHighlight(inst)
         end
     end
     local folder = workspace:FindFirstChild("ScrapPieces")
-    if folder ~= scrapIndexFolder then
-        syncScrapIndex(folder)
-    end
     if not folder then
         return
     end
-    for inst in pairs(scrapIndex) do
-        if inst:IsA("BasePart") and inst:FindFirstAncestorOfClass("Model") then
-            scrapIndex[inst] = nil
-        else
+    for _, inst in ipairs(folder:GetDescendants()) do
+                        if inst:IsA("Model") then
+            applyScrapHighlight(inst)
+        elseif inst:IsA("BasePart")
+            and not inst:FindFirstAncestorOfClass("Model")
+        then
             applyScrapHighlight(inst)
         end
     end
@@ -10217,10 +10415,151 @@ task.spawn(function()
     while true do
         if scrapEnabled then
             updateScrapHighlights()
-        elseif scrapIndexFolder then
-            stopScrapIndex()
         end
-        task.wait(2)
+        task.wait(2)     end
+end)
+end
+local clearObjectNameLabels
+do
+local objectNameLabels = {}     local objectNameCandidates = {} local lastCandidateScan = 0
+local function getObjectNameAdornee(inst)
+        if inst:IsA("BasePart") then
+        return inst
+    end
+    return inst.PrimaryPart
+        or inst:FindFirstChildWhichIsA("BasePart", true)
+end
+local function removeObjectNameLabel(inst)
+    local label = objectNameLabels[inst]
+    if label then
+        label:Destroy()
+        objectNameLabels[inst] = nil
+    end
+end
+function clearObjectNameLabels()
+    for inst in pairs(objectNameLabels) do
+        removeObjectNameLabel(inst)
+    end
+end
+local function applyObjectNameLabel(inst)
+        local label = objectNameLabels[inst]
+    local labelAdornee = label and label.Adornee
+    if label
+        and (
+            not label.Parent
+            or not labelAdornee
+            or not labelAdornee.Parent
+        )
+    then
+        removeObjectNameLabel(inst)
+    end
+    if objectNameLabels[inst] then
+        return
+    end
+    local anchor = getObjectNameAdornee(inst)
+    if not anchor then
+        return
+    end
+    local gui3d = Instance.new("BillboardGui")
+    gui3d.Name = "ObjectLabel"
+    gui3d.Size = UDim2.fromOffset(240, 16)     gui3d.StudsOffsetWorldSpace = Vector3.new(0, anchor.Size.Y / 2 + 2, 0)
+    gui3d.AlwaysOnTop = true
+    gui3d.MaxDistance = OBJECT_NAMES_RADIUS
+    gui3d.ResetOnSpawn = false
+    local text = Instance.new("TextLabel")
+    text.Size = UDim2.fromScale(1, 1)
+    text.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+    text.BackgroundTransparency = 0.4
+    text.BorderSizePixel = 0
+    text.FontFace = FontKit.Medium
+    text.TextSize = 13
+    text.TextColor3 = OBJECT_NAMES_COLOR
+    text.TextStrokeTransparency = 0.6
+    text.TextTruncate = Enum.TextTruncate.AtEnd
+            local ok, fullPath = pcall(function()
+        return inst:GetFullName()
+    end)
+    text.Text = ok and fullPath or inst.Name
+    text.Parent = gui3d
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 3)
+    c.Parent = text
+    gui3d.Adornee = anchor
+    gui3d.Parent = playerGui
+    objectNameLabels[inst] = gui3d
+end
+local function updateObjectNames(myRoot)
+        for inst in pairs(objectNameLabels) do
+        if not inst:IsDescendantOf(workspace) then
+            removeObjectNameLabel(inst)
+        end
+    end
+    local rootPos = myRoot.Position
+    local now = os.clock()
+            if now - lastCandidateScan >= 15 then
+        lastCandidateScan = now
+        table.clear(objectNameCandidates)
+                local characters = {}
+        for _, otherPlayer in ipairs(Players:GetPlayers()) do
+            if otherPlayer.Character then
+                characters[otherPlayer.Character] = true
+            end
+        end
+        for _, inst in ipairs(workspace:GetDescendants()) do
+            if (inst:IsA("Model") or inst:IsA("BasePart"))
+                and not inst:IsA("Terrain")
+            then
+                                local ancestor = inst
+                local insideCharacter = false
+                while ancestor and ancestor ~= workspace do
+                    if characters[ancestor] then
+                        insideCharacter = true
+                        break
+                    end
+                    ancestor = ancestor.Parent
+                end
+                if not insideCharacter then
+                    table.insert(objectNameCandidates, inst)
+                end
+            end
+        end
+    end
+        local near = {}
+    for _, inst in ipairs(objectNameCandidates) do
+        local anchor = getObjectNameAdornee(inst)
+        if anchor and anchor.Parent then
+            local dist = (anchor.Position - rootPos).Magnitude
+            if dist <= OBJECT_NAMES_RADIUS then
+                table.insert(near, { inst = inst, dist = dist })
+            end
+        end
+    end
+    table.sort(near, function(a, b)
+        return a.dist < b.dist
+    end)
+    local wanted = {}
+    for index = 1, math.min(#near, OBJECT_NAMES_MAX) do
+        local entry = near[index]
+        wanted[entry.inst] = true
+        applyObjectNameLabel(entry.inst)
+    end
+        for inst in pairs(objectNameLabels) do
+        if not wanted[inst] then
+            removeObjectNameLabel(inst)
+        end
+    end
+end
+task.spawn(function()
+    while true do
+        if objectNamesEnabled then
+            local character = player.Character
+            local myRoot = character
+                and character:FindFirstChild("HumanoidRootPart")
+            if myRoot then
+                updateObjectNames(myRoot)
+            end
+        end
+        task.wait(0.5)
     end
 end)
 end
@@ -10429,16 +10768,21 @@ local function clearSimonBlocks()
         end)
     end
     uiState.simonBlocksActive = false
-    if uiState.simonWalkHardConn then
-        uiState.simonWalkHardConn:Disconnect()
-        uiState.simonWalkHardConn = nil
-    end
-    if uiState.simonPosWatch then
-        uiState.simonPosWatch(false)
-    end
+    uiState.simonBlockNotified = {}
+end
+uiState.simonBlockNotified = {}
+uiState.simonBlockMessages = {
+    SimonBlockMove = "Auto Simon: movement blocked",
+    SimonBlockDance = "Auto Simon: dance blocked",
+    SimonBlockSprint = "Auto Simon: sprint blocked",
+    SimonBlockWalk = "Auto Simon: walk blocked",
+}
+-- Auto Simon pauzuje, gdy moja postac (Workspace.<Gracz>) ma obiekt ForceField
+function uiState.simonFfPaused()
+    return hasForceField(player.Character)
 end
 local function setSimonBlock(actionName)
-    if uiState.inFinishBackWall() then
+    if uiState.inFinishBackWall() or uiState.simonFfPaused() then
         return
     end
     local keyCodes = SIMON_BLOCK_KEYS[actionName]
@@ -10453,27 +10797,19 @@ local function setSimonBlock(actionName)
     )
     uiState.simonBlocksActive = true
     uiState.simonBlockSetAt = os.clock()
-    if (actionName == "SimonBlockWalk" or actionName == "SimonBlockSprint")
-        and not uiState.simonWalkHardConn
-    then
-        -- ContextActionService sink nie zatrzymuje gier, ktore czytaja Shift przez
-        -- UserInputService / IsKeyDown, wiec dodatkowo puszczamy Shift, gdy jest wcisniety
-        uiState.simonWalkHardConn = RunService.Heartbeat:Connect(function()
-            for _, key in ipairs({ Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift }) do
-                if UserInputService:IsKeyDown(key) then
-                    pcall(function()
-                        VirtualInputManager:SendKeyEvent(false, key, false, game)
-                    end)
-                end
-            end
-        end)
-    end
-    if uiState.simonPosWatch then
-        uiState.simonPosWatch(true)
+    -- powiadomienie o zablokowaniu inputu (raz na blokade)
+    if not uiState.simonBlockNotified[actionName] then
+        uiState.simonBlockNotified[actionName] = true
+        if uiState.notify then
+            uiState.notify(
+                uiState.simonBlockMessages[actionName] or "Auto Simon: input blocked",
+                Color3.fromRGB(255, 85, 85)
+            )
+        end
     end
 end
 local function simonPressKey(keyCode, duration)
-    if uiState.inFinishBackWall() then
+    if uiState.inFinishBackWall() or uiState.simonFfPaused() then
         return
     end
     task.spawn(function()
@@ -10486,10 +10822,52 @@ local function simonPressKey(keyCode, duration)
         end)
     end)
 end
--- Auto crouch: gra uzywa lewego Ctrl. Trzymamy go do nastepnej komendy Simona
--- (max 6 s), zeby nie wstac przed sprawdzeniem.
+do
+    local wasPaused = false
+    local conns = {}
+    local function recheck()
+        local paused = uiState.simonFfPaused()
+        if paused == wasPaused then
+            return
+        end
+        wasPaused = paused
+        if paused then
+            uiState.simonCommandId = uiState.simonCommandId + 1
+            pendingSprintId = nil
+            clearSimonBlocks()
+            if simonEnabled then
+                pcall(notify, "Auto Simon paused: ForceField", Color3.fromRGB(255, 190, 60))
+            end
+        elseif simonEnabled then
+            pcall(notify, "ForceField gone: Auto Simon resumed", Color3.fromRGB(80, 220, 120))
+        end
+    end
+    local function watch(character)
+        for _, c in ipairs(conns) do
+            c:Disconnect()
+        end
+        conns = {}
+        if not character then
+            return
+        end
+        local function onChange(inst)
+            if inst.Name == "ForceField" then
+                task.defer(recheck)
+            end
+        end
+        table.insert(conns, character.DescendantAdded:Connect(onChange))
+        table.insert(conns, character.DescendantRemoving:Connect(onChange))
+        recheck()
+    end
+    player.CharacterAdded:Connect(watch)
+    watch(player.Character)
+end
+-- Auto crouch: gra moze uzywac Ctrl albo C, a crouch jest utrzymywany klawiszem.
+-- Probujemy po kolei, sprawdzamy czy postac faktycznie kuca i trzymamy klawisz
+-- do nastepnej komendy Simona (max 6 s), zeby nie wstac przed sprawdzeniem.
+uiState.simonCrouchKey = nil
 function uiState.simonCrouch(commandId)
-    if uiState.inFinishBackWall() then
+    if uiState.inFinishBackWall() or uiState.simonFfPaused() then
         return
     end
     local character = player.Character
@@ -10497,11 +10875,75 @@ function uiState.simonCrouch(commandId)
     if not hum then
         return
     end
-    local key = Enum.KeyCode.LeftControl
-    task.spawn(function()
-        pcall(function()
-            VirtualInputManager:SendKeyEvent(true, key, false, game)
+    local function snapshot()
+        return {
+            walk = hum.WalkSpeed,
+            hip = hum.HipHeight,
+            cam = hum.CameraOffset,
+        }
+    end
+    local function isCrouching(base)
+        if hum.WalkSpeed < base.walk - 0.5 then
+            return true
+        end
+        if math.abs(hum.HipHeight - base.hip) > 0.05 then
+            return true
+        end
+        if (hum.CameraOffset - base.cam).Magnitude > 0.05 then
+            return true
+        end
+        for name, value in pairs(character:GetAttributes()) do
+            if value == true and tostring(name):lower():find("crouch", 1, true) then
+                return true
+            end
+        end
+        local ok, tracks = pcall(function()
+            return hum:GetPlayingAnimationTracks()
         end)
+        if ok and tracks then
+            for _, track in ipairs(tracks) do
+                local trackName = (track.Name or ""):lower()
+                local animName = track.Animation and (track.Animation.Name or ""):lower() or ""
+                if trackName:find("crouch", 1, true) or animName:find("crouch", 1, true) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    local function setKey(key, down)
+        pcall(function()
+            VirtualInputManager:SendKeyEvent(down, key, false, game)
+        end)
+    end
+    task.spawn(function()
+        local held = {}
+        local base = snapshot()
+        local candidates = { Enum.KeyCode.LeftControl, Enum.KeyCode.C }
+        if uiState.simonCrouchKey then
+            candidates = { uiState.simonCrouchKey }
+        end
+        local worked = false
+        for _, key in ipairs(candidates) do
+            setKey(key, true)
+            held[#held + 1] = key
+            task.wait(0.3)
+            if isCrouching(base) or uiState.simonCrouchKey then
+                uiState.simonCrouchKey = key
+                worked = true
+                break
+            end
+            setKey(key, false)
+            held[#held] = nil
+            task.wait(0.1)
+        end
+        if not worked then
+            -- brak widocznego efektu: trzymamy oba klawisze naraz
+            for _, key in ipairs({ Enum.KeyCode.LeftControl, Enum.KeyCode.C }) do
+                setKey(key, true)
+                held[#held + 1] = key
+            end
+        end
         local startedAt = os.clock()
         while os.clock() - startedAt < 6
             and uiState.simonCommandId == commandId
@@ -10509,55 +10951,30 @@ function uiState.simonCrouch(commandId)
         do
             task.wait(0.05)
         end
-        pcall(function()
-            VirtualInputManager:SendKeyEvent(false, key, false, game)
-        end)
+        for _, key in ipairs(held) do
+            setKey(key, false)
+        end
     end)
 end
 do
-    -- the Position signal fires on every movement, so it is only connected
-    -- while Simon blocks are active (setSimonBlock) and dropped in clearSimonBlocks
     local posConn = nil
-    local boundRoot = nil
     local function onPosition()
         if uiState.simonBlocksActive and uiState.inFinishBackWall() then
             clearSimonBlocks()
         end
     end
-    local function unbind()
+    local function bindRoot(character)
         if posConn then
             posConn:Disconnect()
             posConn = nil
         end
-        boundRoot = nil
+        local root = character and character:WaitForChild("HumanoidRootPart", 10)
+        if root then
+            posConn = root:GetPropertyChangedSignal("Position"):Connect(onPosition)
+        end
     end
-    function uiState.simonPosWatch(on)
-        if not on then
-            unbind()
-            return
-        end
-        local character = player.Character
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        if not root then
-            unbind()
-            return
-        end
-        if posConn and boundRoot == root then
-            return
-        end
-        unbind()
-        boundRoot = root
-        posConn = root:GetPropertyChangedSignal("Position"):Connect(onPosition)
-    end
-    player.CharacterAdded:Connect(function(character)
-        unbind()
-        if uiState.simonBlocksActive then
-            local root = character:WaitForChild("HumanoidRootPart", 10)
-            if root and uiState.simonBlocksActive then
-                uiState.simonPosWatch(true)
-            end
-        end
-    end)
+    task.spawn(bindRoot, player.Character)
+    player.CharacterAdded:Connect(bindRoot)
 end
 local buildSeatBarrier
 local clearSeatBarrier
@@ -10834,6 +11251,9 @@ do
         end
         return true
     end
+    function uiState.spawnModelGet()
+        return enabled
+    end
     function uiState.spawnModelSet(state)
         enabled = state and true or false
         if enabled then
@@ -10892,7 +11312,7 @@ end
 uiState.simonActionDelay = 0.5
 uiState.findSeatBlockTime = 0.5
 local function handleSimonText(rawText)
-        if uiState.inFinishBackWall() then
+        if uiState.inFinishBackWall() or uiState.simonFfPaused() then
         uiState.simonCommandId = uiState.simonCommandId + 1
         pendingSprintId = nil
         clearSimonBlocks()
@@ -11170,7 +11590,7 @@ task.spawn(function()
                 end
             end
         end
-                if simonEnabled and not uiState.yardSimonBlock and text ~= uiState.lastSimonText then
+                if simonEnabled and not (uiState.yardBlockCheck and uiState.yardBlockCheck()) and text ~= uiState.lastSimonText then
             uiState.lastSimonText = text
             if text then
                                                 if text:match("%S") then
@@ -11378,6 +11798,9 @@ local function isCharacterPart(inst)
     return model ~= nil and Players:GetPlayerFromCharacter(model) ~= nil
 end
 local function isLightingEffect(inst)
+    if inst:GetAttribute("UIBlur") then
+        return false
+    end
     return inst:IsA("PostEffect")
         or inst:IsA("Atmosphere")
         or inst:IsA("Sky")
@@ -11540,6 +11963,9 @@ local function onLightingChanged(prop)
     applyLighting()
 end
 local function tweakEffectForFullBright(inst)
+    if inst:GetAttribute("UIBlur") then
+        return
+    end
     if inst:IsA("PostEffect") then
         setSaved(fbSaved, inst, "Enabled", false)
     elseif inst:IsA("Atmosphere") then
@@ -11609,6 +12035,9 @@ local function syncLighting()
         table.clear(lightWritten)
     end
 end
+function uiState.antiLagGet()
+    return antiLagOn
+end
 function uiState.antiLagSet(state)
     state = state and true or false
     if state == antiLagOn then
@@ -11644,6 +12073,9 @@ function uiState.antiLagSet(state)
 end
 function uiState.antiLagToggle()
     return uiState.antiLagSet(not antiLagOn)
+end
+function uiState.fullBrightGet()
+    return fullBrightOn
 end
 function uiState.fullBrightSet(state)
     state = state and true or false
@@ -11682,7 +12114,7 @@ do
     button.BackgroundColor3 = COLORS.row
     button.BorderSizePixel = 0
     button.TextColor3 = COLORS.text
-    button.TextSize = 16
+    button.TextSize = 15
     button.FontFace = FontKit.SemiBold
     button.AutoButtonColor = false
     button.Text = "1v1 mode"
@@ -11728,17 +12160,9 @@ do
             hotkeyEnabled = true
             updateHotkey(true)
         end
-        if not uiState.threeDClickEnabled then
-            uiState.threeDClickEnabled = true
-            uiState.threeDClickUpdate(true)
-        end
-        if uiState.hlMasterOn == false and uiState.hlToggleMaster then
-            uiState.hlToggleMaster()
-        end
-        if not highlightAllEnabled then
-            highlightAllEnabled = true
-            updateAll(true)
-            refreshRoleHighlights()
+        if not autoClickEnabled then
+            autoClickEnabled = true
+            updateClick(true)
         end
         selectPlayer(opponent)
         return true
@@ -11748,85 +12172,422 @@ do
         run1v1(false)
     end)
 end
-do
-    -- BLOCK SPECTATE POV SENDER
-    -- Wlaczenie usuwa SpectatePovSender, wylaczenie przywraca go z kopii.
-    local blockPovButton, updateBlockPov = createToggle(
-        "Disable spectate-pov", 9, uiState.blockSpectatePov == true,
-        uiState.combatGroups.pvp,
-        "Removes SpectatePovSender from PlayerScripts and StarterPlayerScripts. Turning it off restores the removed scripts."
-    )
-    local savedSenders = {}
-    local StarterPlayer = game:GetService("StarterPlayer")
+;(function()
+    -- CHANGE SPECTATE POV
+    -- Zamiast usuwac SpectatePovSender, hookuje FireServer na SpectatePovFeed
+    -- i podmienia rotacje kamery (oraz opcjonalnie punkt celowania) na zlerpowana.
+    uiState.povRotSpeed = 12.8  -- im nizej, tym wolniejszy lerp (nie zapisuje sie)
+    uiState.povAimSpeed = 0     -- 0 = aim bez wygladzania (Off)
+    uiState.povTurnSpeed = 260  -- stopnie/s, limit predkosci kamery; 0 = bez limitu
+    uiState.changeSpectatePov = false
 
-    local function findSenders()
-        local found = {}
-        local roots = {
-            player:FindFirstChild("PlayerScripts"),
-            StarterPlayer:FindFirstChild("StarterPlayerScripts"),
-        }
-        for _, root in ipairs(roots) do
-            local controllers = root and root:FindFirstChild("Controllers")
-            local sender = controllers
-                and controllers:FindFirstChild("SpectatePovSender")
-            if not sender and root then
-                sender = root:FindFirstChild("SpectatePovSender", true)
-            end
-            if sender then
-                found[#found + 1] = sender
-            end
+    local RESET_GAP = 0.5 -- przerwa miedzy wysylkami > tyle s = start od aktualnej kamery
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+    local povButton, updatePov = createToggle(
+        "Change spectate-pov", 9, false,
+        uiState.combatGroups.pvp,
+        "Smooths the camera rotation that SpectatePovSender sends to spectators. Use the gear for lerp settings (not saved)."
+    )
+
+    local feedRemote
+    local hookInstalled = false
+    local renderConn
+    local smoothCF, smoothAim
+    local lastSend = 0
+
+    local function resolveFeed()
+        if feedRemote and feedRemote.Parent then
+            return feedRemote
         end
-        return found
+        local ok, remote = pcall(function()
+            return ReplicatedStorage:WaitForChild("Remotes", 5)
+                :WaitForChild("Game", 5)
+                :WaitForChild("SpectatePovFeed", 5)
+        end)
+        if ok and remote then
+            feedRemote = remote
+        end
+        return feedRemote
     end
 
-    local function removeSenders()
-        for _, sender in ipairs(findSenders()) do
-            if sender and sender.Parent then
-                local key = sender:GetFullName()
-                if not savedSenders[key] then
-                    local ok, clone = pcall(function()
-                        return sender:Clone()
-                    end)
-                    if ok and clone then
-                        savedSenders[key] = {
-                            parent = sender.Parent,
-                            clone = clone,
-                        }
+    local function installHook()
+        if hookInstalled then
+            return true
+        end
+        if type(hookmetamethod) ~= "function"
+            or type(getnamecallmethod) ~= "function"
+            or type(newcclosure) ~= "function" then
+            return false
+        end
+        local feed = resolveFeed()
+        if not feed then
+            return false
+        end
+        local old
+        old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+            if self == feed and uiState.changeSpectatePov
+                and getnamecallmethod() == "FireServer"
+                and not (type(checkcaller) == "function" and checkcaller()) then
+                local args = table.pack(...)
+                local cf = args[1]
+                if typeof(cf) == "CFrame" then
+                    local now = os.clock()
+                    local step = now - lastSend
+                    if step > RESET_GAP then
+                        smoothCF = cf
+                        smoothAim = nil
+                        step = 0.05
+                    end
+                    lastSend = now
+                    if smoothCF then
+                        -- rotacja z lerpa, pozycja prawdziwa
+                        args[1] = CFrame.new(cf.Position) * (smoothCF - smoothCF.Position)
+                    end
+                    local aimSpeed = uiState.povAimSpeed or 0
+                    if aimSpeed > 0 and typeof(args[2]) == "Vector3" then
+                        if not smoothAim then
+                            smoothAim = args[2]
+                        else
+                            local a = 1 - math.exp(-aimSpeed * step)
+                            smoothAim = smoothAim:Lerp(args[2], a)
+                        end
+                        args[2] = smoothAim
+                    end
+                    return old(self, table.unpack(args, 1, args.n))
+                end
+            end
+            return old(self, ...)
+        end))
+        hookInstalled = true
+        return true
+    end
+
+    local function startRender()
+        if renderConn then
+            return
+        end
+        renderConn = RunService.RenderStepped:Connect(function(dt)
+            local cam = workspace.CurrentCamera
+            if not cam then
+                return
+            end
+            local target = cam.CFrame
+            if not smoothCF then
+                smoothCF = target
+                return
+            end
+            local alpha = 1 - math.exp(-(uiState.povRotSpeed or 0.6) * dt)
+            -- limit predkosci katowej: czas dogonienia rosnie wraz z katem obrotu
+            local turn = uiState.povTurnSpeed or 0
+            if turn > 0 then
+                local _, angle = smoothCF:ToObjectSpace(target):ToAxisAngle()
+                angle = math.abs(angle)
+                if angle > 1e-4 then
+                    local capAlpha = math.rad(turn) * dt / angle
+                    if capAlpha < alpha then
+                        alpha = capAlpha
                     end
                 end
-                sender:Destroy()
             end
-        end
+            smoothCF = smoothCF:Lerp(target, alpha)
+        end)
     end
 
-    local function restoreSenders()
-        for _, data in pairs(savedSenders) do
-            local parent = data.parent
-            if parent and parent.Parent and data.clone then
-                pcall(function()
-                    data.clone.Parent = parent
-                end)
-            end
+    local function stopRender()
+        if renderConn then
+            renderConn:Disconnect()
+            renderConn = nil
         end
-        table.clear(savedSenders)
+        smoothCF = nil
+        smoothAim = nil
     end
 
-    local function setBlockSpectatePov(state)
-        uiState.blockSpectatePov = state and true or false
-        updateBlockPov(uiState.blockSpectatePov)
-        if uiState.blockSpectatePov then
-            removeSenders()
+    local function refreshSliders() end
+
+    local function setChangePov(state)
+        state = state and true or false
+        if state and not installHook() then
+            uiState.changeSpectatePov = false
+            updatePov(false)
+            refreshSliders()
+            if uiState.notify then
+                uiState.notify("Change spectate-pov: hook unavailable", Color3.fromRGB(255, 120, 120))
+            end
+            return false
+        end
+        uiState.changeSpectatePov = state
+        updatePov(state)
+        if state then
+            smoothCF, smoothAim = nil, nil
+            startRender()
         else
-            restoreSenders()
+            stopRender()
         end
-        return uiState.blockSpectatePov
+        refreshSliders()
+        return state
     end
-    uiState.blockSpectatePovSet = setBlockSpectatePov
+    -- nazwy zostawione dla presetow i unloadu
+    uiState.blockSpectatePovSet = setChangePov
 
+    local function speedText(v)
+        return string.format("%.1f", v)
+    end
+
+    -- ===== ZEBATKA + WYSKAKUJACE OKNO USTAWIEN =====
+    local win
+    do
+        local gearAsset = uiState.gearAsset
+        local WIN_W, GAP = 320, 8
+        local OPEN_INFO = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        local CLOSE_INFO = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        local GEAR_TWEEN = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+        win = Instance.new("CanvasGroup")
+        win.Name = "ChangePovSettingsWindow"
+        win.Size = UDim2.new(0, WIN_W, 0, 0)
+        win.AutomaticSize = Enum.AutomaticSize.Y
+        win.BackgroundColor3 = COLORS.panel
+        win.BorderSizePixel = 0
+        win.GroupTransparency = 1
+        win.Visible = false
+        win.ZIndex = 2
+        win.Parent = gui
+        addCorner(win, 10)
+        addStroke(win, 0.3)
+        local winPad = Instance.new("UIPadding")
+        winPad.PaddingTop = UDim.new(0, 6)
+        winPad.PaddingBottom = UDim.new(0, 6)
+        winPad.PaddingLeft = UDim.new(0, 6)
+        winPad.PaddingRight = UDim.new(0, 6)
+        winPad.Parent = win
+        local winLayout = Instance.new("UIListLayout")
+        winLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        winLayout.Padding = UDim.new(0, 3)
+        winLayout.Parent = win
+        local winScale = Instance.new("UIScale")
+        winScale.Scale = 0.94
+        winScale.Parent = win
+        local title = Instance.new("TextLabel")
+        title.Name = "Title"
+        title.LayoutOrder = 0
+        title.Size = UDim2.new(1, 0, 0, 20)
+        title.BackgroundTransparency = 1
+        title.FontFace = FontKit.Bold
+        title.TextSize = 15
+        title.TextColor3 = COLORS.muted
+        title.TextXAlignment = Enum.TextXAlignment.Left
+        title.Text = "Change spectate-pov settings"
+        title.ZIndex = 4
+        title.Parent = win
+        local titlePad = Instance.new("UIPadding")
+        titlePad.PaddingLeft = UDim.new(0, 4)
+        titlePad.Parent = title
+        onRepaint(function()
+            win.BackgroundColor3 = COLORS.panel
+            title.TextColor3 = COLORS.muted
+        end)
+
+        -- zebatka w rzedzie togglea (po lewej od przelacznika)
+        local povLabel = povButton:FindFirstChildOfClass("TextLabel")
+        if povLabel then
+            povLabel.Size = UDim2.new(1, -92, 1, 0)
+        end
+        local gear = Instance.new("TextButton")
+        gear.Name = "ChangePovSettingsButton"
+        gear.AnchorPoint = Vector2.new(1, 0.5)
+        gear.Position = UDim2.new(1, -50, 0.5, 0)
+        gear.Size = UDim2.fromOffset(24, 24)
+        gear.BackgroundColor3 = COLORS.panel
+        gear.BorderSizePixel = 0
+        gear.AutoButtonColor = false
+        gear.Text = ""
+        gear.ZIndex = 6
+        gear.Parent = povButton
+        uiState.bindDependent(povButton, { gear })
+        addCorner(gear, 6)
+        addPressEffect(gear)
+                local icon
+        local fallback = {}
+        if gearAsset then
+            icon = Instance.new("ImageLabel")
+            icon.BackgroundTransparency = 1
+            icon.Image = gearAsset
+            icon.ScaleType = Enum.ScaleType.Fit
+        else
+            icon = Instance.new("Frame")
+            icon.BackgroundTransparency = 1
+            local ring = Instance.new("Frame")
+            ring.AnchorPoint = Vector2.new(0.5, 0.5)
+            ring.Position = UDim2.fromScale(0.5, 0.5)
+            ring.Size = UDim2.fromOffset(12, 12)
+            ring.BackgroundTransparency = 1
+            ring.BorderSizePixel = 0
+            ring.ZIndex = 6
+            ring.Parent = icon
+            addCorner(ring, 6, true)
+            local ringStroke = Instance.new("UIStroke")
+            ringStroke.Thickness = 3
+            ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            ringStroke.Parent = ring
+            table.insert(fallback, ringStroke)
+            for i = 0, 3 do
+                local tooth = Instance.new("Frame")
+                tooth.AnchorPoint = Vector2.new(0.5, 0.5)
+                tooth.Position = UDim2.fromScale(0.5, 0.5)
+                tooth.Size = UDim2.fromOffset(18, 3)
+                tooth.Rotation = i * 45
+                tooth.BorderSizePixel = 0
+                tooth.ZIndex = 6
+                tooth.Parent = icon
+                table.insert(fallback, tooth)
+            end
+        end
+        icon.AnchorPoint = Vector2.new(0.5, 0.5)
+        icon.Position = UDim2.fromScale(0.5, 0.5)
+        icon.Size = UDim2.fromOffset(18, 18)
+        icon.ZIndex = 6
+        icon.Active = false
+        icon.Parent = gear
+
+        local winOpen = false
+        local function paintGear(color)
+            if gearAsset then
+                TweenService:Create(icon, TWEEN_FAST, { ImageColor3 = color }):Play()
+                return
+            end
+            for _, part in ipairs(fallback) do
+                if part:IsA("UIStroke") then
+                    part.Color = color
+                else
+                    part.BackgroundColor3 = color
+                end
+            end
+        end
+        gear.MouseEnter:Connect(function()
+            paintGear(COLORS.text)
+        end)
+        gear.MouseLeave:Connect(function()
+            paintGear(winOpen and COLORS.text or COLORS.muted)
+        end)
+        onRepaint(function()
+            gear.BackgroundColor3 = COLORS.panel
+            local color = winOpen and COLORS.text or COLORS.muted
+            if gearAsset then
+                icon.ImageColor3 = color
+            else
+                for _, part in ipairs(fallback) do
+                    if part:IsA("UIStroke") then
+                        part.Color = color
+                    else
+                        part.BackgroundColor3 = color
+                    end
+                end
+            end
+        end)
+        paintGear(COLORS.muted)
+
+        local function place()
+            if not win.Visible then
+                return
+            end
+            local fPos, fSize = frame.AbsolutePosition, frame.AbsoluteSize
+            local view = gui.AbsoluteSize
+            local onRight = fPos.X + fSize.X + GAP + WIN_W <= view.X
+            win.AnchorPoint = Vector2.new(onRight and 0 or 1, 0)
+            local x = onRight and (fPos.X + fSize.X + GAP) or (fPos.X - GAP)
+            local y = math.clamp(fPos.Y, 0, math.max(0, view.Y - win.AbsoluteSize.Y))
+            win.Position = UDim2.fromOffset(x, y)
+        end
+        frame:GetPropertyChangedSignal("AbsolutePosition"):Connect(place)
+        frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+        win:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+
+        local run = 0
+        local function setOpen(state)
+            if state == winOpen then
+                return
+            end
+            winOpen = state
+            run = run + 1
+            local this = run
+            if state then
+                win.Visible = true
+                place()
+                TweenService:Create(win, OPEN_INFO, { GroupTransparency = 0 }):Play()
+                TweenService:Create(winScale, OPEN_INFO, { Scale = 1 }):Play()
+            elseif win.Visible then
+                local tween = TweenService:Create(win, CLOSE_INFO, { GroupTransparency = 1 })
+                TweenService:Create(winScale, CLOSE_INFO, { Scale = 0.94 }):Play()
+                tween.Completed:Connect(function()
+                    if run == this then
+                        win.Visible = false
+                    end
+                end)
+                tween:Play()
+            end
+            paintGear(state and COLORS.text or COLORS.muted)
+            TweenService:Create(icon, GEAR_TWEEN, { Rotation = state and 90 or 0 }):Play()
+        end
+        gear.Activated:Connect(function()
+            uiState.playUiSound("click")
+            setOpen(not winOpen)
+        end)
+        uiState.closeChangePovWindow = function()
+            setOpen(false)
+        end
+        frame:GetPropertyChangedSignal("Visible"):Connect(function()
+            if not frame.Visible then
+                setOpen(false)
+            end
+        end)
+        uiState.combatGroups.pvp:GetPropertyChangedSignal("Visible"):Connect(function()
+            if not uiState.combatGroups.pvp.Visible then
+                setOpen(false)
+            end
+        end)
+    end
+
+    if uiState.makeSlider then
+        uiState.makeSlider(1, "POV lerp", 0.1, 20, 0.1,
+            function() return uiState.povRotSpeed end,
+            function(v) uiState.povRotSpeed = v end,
+            speedText,
+            function() end,
+            "Camera rotation lerp speed. Lower = slower, heavier lag behind your real camera (1.0 is about 1 s, 0.5 about 2 s).",
+            win)
+        uiState.makeSlider(2, "POV aim lerp", 0, 20, 0.1,
+            function() return uiState.povAimSpeed end,
+            function(v) uiState.povAimSpeed = v end,
+            function(v)
+                if v <= 0 then
+                    return "Off"
+                end
+                return speedText(v)
+            end,
+            function() end,
+            "Lerp speed of the aim point sent to spectators. Off = aim is sent unsmoothed.",
+            win)
+        uiState.makeSlider(3, "POV turn speed", 0, 720, 10,
+            function() return uiState.povTurnSpeed end,
+            function(v) uiState.povTurnSpeed = v end,
+            function(v)
+                if v <= 0 then
+                    return "Off"
+                end
+                return string.format("%d", math.floor(v + 0.5))
+            end,
+            function() end,
+            "Max camera turn speed sent to spectators, in degrees per second. The bigger the camera rotation, the longer the lerp takes (180 deg at 90 = 2 s). Off = no limit.",
+            win)
+    end
+    refreshSliders()
+
+    -- potwierdzenie przy wylaczaniu
     local confirmModal
     do
         local modal = Instance.new("Frame")
-        modal.Name = "BlockSpectatePovConfirm"
+        modal.Name = "ChangePovConfirm"
         modal.Size = UDim2.fromScale(1, 1)
         modal.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
         modal.BackgroundTransparency = 0.55
@@ -11854,7 +12615,7 @@ do
         title.Size = UDim2.new(1, -28, 0, 22)
         title.BackgroundTransparency = 1
         title.FontFace = FontKit.SemiBold
-        title.TextSize = 17
+        title.TextSize = 16
         title.TextColor3 = COLORS.text
         title.TextXAlignment = Enum.TextXAlignment.Left
         title.Text = "Are you sure?"
@@ -11865,12 +12626,12 @@ do
         subtitle.Size = UDim2.new(1, -28, 0, 34)
         subtitle.BackgroundTransparency = 1
         subtitle.FontFace = FontKit.Medium
-        subtitle.TextSize = 13
+        subtitle.TextSize = 14
         subtitle.TextColor3 = COLORS.muted
         subtitle.TextXAlignment = Enum.TextXAlignment.Left
         subtitle.TextYAlignment = Enum.TextYAlignment.Top
         subtitle.TextWrapped = true
-        subtitle.Text = "disable this only if you know what it does."
+        subtitle.Text = "Turn this off only if you know what it does."
         subtitle.ZIndex = 62
         subtitle.Parent = dialog
         local cancelButton = Instance.new("TextButton")
@@ -11881,7 +12642,7 @@ do
         cancelButton.BorderSizePixel = 0
         cancelButton.AutoButtonColor = false
         cancelButton.FontFace = FontKit.SemiBold
-        cancelButton.TextSize = 15
+        cancelButton.TextSize = 16
         cancelButton.TextColor3 = COLORS.text
         cancelButton.Text = "Cancel"
         cancelButton.ZIndex = 62
@@ -11897,7 +12658,7 @@ do
         disableButton.BorderSizePixel = 0
         disableButton.AutoButtonColor = false
         disableButton.FontFace = FontKit.SemiBold
-        disableButton.TextSize = 15
+        disableButton.TextSize = 16
         disableButton.TextColor3 = Color3.fromRGB(255, 140, 150)
         disableButton.Text = "Disable"
         disableButton.ZIndex = 62
@@ -11920,46 +12681,34 @@ do
         end)
         disableButton.Activated:Connect(function()
             modal.Visible = false
-            setBlockSpectatePov(false)
-            saveBlacklist()
-            notifyToggle("Disable spectate-pov on", "Disable spectate-pov off", false)
+            local on = setChangePov(false)
+            notifyToggle("Change spectate-pov on", "Change spectate-pov off", on)
         end)
         confirmModal = modal
     end
 
-    blockPovButton.Activated:Connect(function()
-        if uiState.blockSpectatePov then
+    povButton.Activated:Connect(function()
+        if uiState.changeSpectatePov then
             confirmModal.Visible = true
             return
         end
-        local on = setBlockSpectatePov(true)
-        saveBlacklist()
-        notifyToggle("Disable spectate-pov on", "Disable spectate-pov off", on)
+        local on = setChangePov(true)
+        notifyToggle("Change spectate-pov on", "Change spectate-pov off", on)
     end)
 
     function uiState.blockSpectatePovUnload()
-        uiState.blockSpectatePov = false
-        updateBlockPov(false)
-        restoreSenders()
+        confirmModal.Visible = false
+        setChangePov(false)
+        if uiState.closeChangePovWindow then
+            uiState.closeChangePovWindow()
+        end
     end
 
-    if uiState.blockSpectatePov then
-        -- Kontroler moze pojawic sie chwile po wstrzyknieciu skryptu,
-        -- dlatego na starcie ponawiamy probe przez kilka sekund.
-        local attempts = 0
-        local function tryRemove()
-            if uiState.blockSpectatePov ~= true then
-                return
-            end
-            removeSenders()
-            attempts += 1
-            if attempts < 10 then
-                task.delay(0.5, tryRemove)
-            end
-        end
-        tryRemove()
-    end
-end
+    -- domyslnie wlaczone (nie zapisuje sie); w tle, bo szukanie remote'a moze chwile potrwac
+    task.spawn(function()
+        setChangePov(true)
+    end)
+end)()
 uiState.hlBlacklistButton.Activated:Connect(function()
     uiState.highlightBlacklist = not uiState.highlightBlacklist
     uiState.updateHlBlacklist(uiState.highlightBlacklist)
@@ -11998,13 +12747,6 @@ if uiState.aimBehindWallButton then
             "Wall-Check off",
             uiState.aimBehindWall
         )
-    end)
-end
-if uiState.threeDClickButton then
-    uiState.threeDClickButton.Activated:Connect(function()
-        uiState.threeDClickEnabled = not uiState.threeDClickEnabled
-        uiState.threeDClickUpdate(uiState.threeDClickEnabled)
-        notifyToggle("Silent enabled (smooth aim)", "Silent disabled", uiState.threeDClickEnabled)
     end)
 end
 inventoryButton.Activated:Connect(function()
@@ -12095,16 +12837,23 @@ do
         notifyToggle("Assigned Cell on", "Assigned Cell off", setCell(not uiState.showCell))
     end)
 end
-minesButton.Activated:Connect(function()
-    minesEnabled = not minesEnabled
+uiState.minesSet = function(state)
+    minesEnabled = state and true or false
     updateMines(minesEnabled)
-    notifyToggle("Mine field ESP on", "Mine field ESP off", minesEnabled)
+    if uiState.gameMineUpdate then
+        uiState.gameMineUpdate(minesEnabled)
+    end
     if not minesEnabled then
         clearMineZones()
     end
-        if uiState.finishZoneSync then
+    if uiState.finishZoneSync then
         uiState.finishZoneSync()
     end
+    return minesEnabled
+end
+minesButton.Activated:Connect(function()
+    local enabled = uiState.minesSet(not minesEnabled)
+    notifyToggle("Mine field ESP on", "Mine field ESP off", minesEnabled)
 end)
 simonButton.Activated:Connect(function()
     simonEnabled = not simonEnabled
@@ -12117,12 +12866,6 @@ simonButton.Activated:Connect(function()
     elseif uiState.simonRefresh then
                 uiState.simonRefresh()
     end
-end)
-ladderFlickButton.Activated:Connect(function()
-    uiState.ladderMaster = not uiState.ladderMaster
-    ladderFlickSetEnabled(uiState.ladderMaster)
-    updateLadderFlick(uiState.ladderMaster)
-    notifyToggle("Auto Ladder Flick on", "Auto Ladder Flick off", uiState.ladderMaster)
 end)
 uiState.spawnModelButton.Activated:Connect(function()
     local on = uiState.spawnModelToggle()
@@ -12175,7 +12918,7 @@ end)
     local MAX_SCROLL_H = 432
     local PAD = 8
     local COL_PAD = 10
-    local ROW_SIZE, HEADER_SIZE = 15, 13
+    local ROW_SIZE, HEADER_SIZE = 13, 11
     local enabled = false
     local visible = true
     local refreshing = false
@@ -12521,7 +13264,7 @@ end)
             button.BorderSizePixel = 0
             button.AutoButtonColor = false
             button.FontFace = FontKit.Medium
-            button.TextSize = 15
+            button.TextSize = 14
             button.TextColor3 = color
             button.TextXAlignment = Enum.TextXAlignment.Left
             button.Text = text
@@ -12652,7 +13395,7 @@ end)
             head.Size = UDim2.new(1, 0, 0, HEAD_H)
             head.BackgroundTransparency = 1
             head.FontFace = FontKit.Bold
-            head.TextSize = 14
+            head.TextSize = 13
             head.TextColor3 = COLORS.muted
             head.TextXAlignment = Enum.TextXAlignment.Left
             head.TextTruncate = Enum.TextTruncate.AtEnd
@@ -12664,6 +13407,9 @@ end)
             head.Parent = menu
             for index, item in ipairs(items) do
                 addMenuItem(menu, index, item[1], item[2], item[3])
+            end
+            if uiState.applyUiOpacityTree then
+                uiState.applyUiOpacityTree(menu)
             end
         end
         function uiState.lbRowStyle(row, hover)
@@ -12679,6 +13425,9 @@ end)
                 frame.BackgroundTransparency = 0.72
             else
                 frame.BackgroundTransparency = 1
+            end
+            if uiState.applyUiOpacityElement then
+                uiState.applyUiOpacityElement(frame)
             end
         end
         function uiState.lbInitRow(row)
@@ -12945,7 +13694,7 @@ end)
         statsLabel.Name = "RoundStats"
         statsLabel.BackgroundTransparency = 1
         statsLabel.FontFace = FontKit.Medium
-        statsLabel.TextSize = 13
+        statsLabel.TextSize = 12
         statsLabel.RichText = true
         statsLabel.TextXAlignment = Enum.TextXAlignment.Center
         statsLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -12964,6 +13713,10 @@ end)
         statsLine.BorderSizePixel = 0
         statsLine.Parent = panel
         uiState.lbStats.line = statsLine
+        uiState.lbPanel = panel
+        if uiState.applyUiOpacityTree then
+            uiState.applyUiOpacityTree(panel)
+        end
     end
     refresh = function()
         if not (enabled and panel and scroll) then
@@ -13070,6 +13823,9 @@ end)
         uiState.lbStats.label.Position = UDim2.fromOffset(PAD, statY + 1)
         uiState.lbStats.label.Size = UDim2.fromOffset(total - PAD * 2, statH - 1)
         uiState.lbStats.render()
+        if uiState.applyUiOpacityTree then
+            uiState.applyUiOpacityTree(panel)
+        end
         panel.Visible = visible
         refreshing = false
         if dirty then
@@ -13124,6 +13880,7 @@ end)
             end
             if lbGui then
                 lbGui:Destroy()
+                uiState.lbPanel = nil
                 lbGui, panel, panelStroke, divider = nil, nil, nil, nil
                 headerFrame, headerCells, scroll = nil, nil, nil
                 uiState.lbStats.label, uiState.lbStats.counts, uiState.lbStats.line = nil, nil, nil
@@ -13185,7 +13942,7 @@ end)
         title.Size = UDim2.new(1, 0, 0, 20)
         title.BackgroundTransparency = 1
         title.FontFace = FontKit.Bold
-        title.TextSize = 14
+        title.TextSize = 13
         title.TextColor3 = COLORS.muted
         title.TextXAlignment = Enum.TextXAlignment.Left
         title.Text = "Leaderboard settings"
@@ -13253,7 +14010,7 @@ end)
             label.BackgroundTransparency = 1
             label.Text = "Priority"
             label.FontFace = FontKit.Medium
-            label.TextSize = 14
+            label.TextSize = 13
             label.TextColor3 = COLORS.text
             label.TextXAlignment = Enum.TextXAlignment.Left
             label.ZIndex = 4
@@ -13264,7 +14021,7 @@ end)
             value.Size = UDim2.new(0.5, 0, 1, 0)
             value.BackgroundTransparency = 1
             value.FontFace = FontKit.SemiBold
-            value.TextSize = 14
+            value.TextSize = 13
             value.TextColor3 = COLORS.accent
             value.TextXAlignment = Enum.TextXAlignment.Right
             value.ZIndex = 4
@@ -13277,8 +14034,7 @@ end)
             end
             paint()
             onRepaint(paint)
-            uiState.attachTooltip(row, "Sorts the leaderboard. Click to cycle: RP, Wins, Cell, Level, Cash, Inventory.")
-            row.Activated:Connect(function()
+                        row.Activated:Connect(function()
                 uiState.playUiSound("click")
                 local index = table.find(ORDER, uiState.lbPriority) or 2
                 uiState.lbPriority = ORDER[index % #ORDER + 1]
@@ -13341,8 +14097,7 @@ end)
         gear.Parent = toggleButton
         addCorner(gear, 6)
         addPressEffect(gear)
-        uiState.attachTooltip(gear, "Leaderboard settings: choose columns and name colors.")
-        local icon
+                local icon
         local fallback = {}
         if uiState.gearAsset then
             icon = Instance.new("ImageLabel")
@@ -13418,7 +14173,7 @@ end)
             uiState.playUiSound("click")
             setOpen(not open)
         end)
-        function uiState.closeLbWindow()
+        function uiState.closeLeaderboardWindow()
             setOpen(false)
         end
         frame:GetPropertyChangedSignal("Visible"):Connect(function()
@@ -13454,7 +14209,6 @@ end)()
 do
     local function unloadAll()
         hotkeyEnabled = false
-        uiState.threeDClickEnabled = false
         stopLock()
         RunService:UnbindFromRenderStep("DUELS_AutoShoot")
         autoClickEnabled = false
@@ -13483,6 +14237,8 @@ do
         end
         scrapEnabled = false
         clearScrapHighlights()
+        objectNamesEnabled = false
+        clearObjectNameLabels()
                         if uiState.finishZoneUnload then
             uiState.finishZoneUnload()
         end
@@ -13498,8 +14254,6 @@ do
         uiState.deathOrderAllWasOn = nil
         autoSplitSecondEnabled = false
         uiState.spawnModelSet(false)
-        uiState.ladderMaster = false
-        ladderFlickSetEnabled(false)
         if uiState.blockSpectatePovUnload then
             uiState.blockSpectatePovUnload()
         end
@@ -13525,14 +14279,17 @@ do
         if uiState.emoteWheelUnload then
             uiState.emoteWheelUnload()
         end
-        if uiState.hideAllPlayersUnload then
-            uiState.hideAllPlayersUnload()
+        if uiState.mazeEndUnload then
+            uiState.mazeEndUnload()
         end
         if uiState.yardUnload then
             uiState.yardUnload()
         end
         if uiState.teamModeUnload then
             uiState.teamModeUnload()
+        end
+        if uiState.autoPitUnload then
+            uiState.autoPitUnload()
         end
         if uiState.betterLbSet then
             uiState.betterLbSet(false)
@@ -13572,7 +14329,7 @@ do
     question.Position = UDim2.fromOffset(10, 10)
     question.BackgroundTransparency = 1
     question.FontFace = FontKit.SemiBold
-    question.TextSize = 17
+    question.TextSize = 16
     question.TextColor3 = COLORS.text
     question.Text = "Unload the script?"
     question.ZIndex = 42
@@ -13585,7 +14342,7 @@ do
     yesButton.BorderSizePixel = 0
     yesButton.AutoButtonColor = false
     yesButton.FontFace = FontKit.SemiBold
-    yesButton.TextSize = 15
+    yesButton.TextSize = 14
     yesButton.TextColor3 = Color3.fromRGB(255, 140, 150)
     yesButton.Text = "Unload"
     yesButton.ZIndex = 42
@@ -13601,7 +14358,7 @@ do
     cancelButton.BorderSizePixel = 0
     cancelButton.AutoButtonColor = false
     cancelButton.FontFace = FontKit.SemiBold
-    cancelButton.TextSize = 15
+    cancelButton.TextSize = 14
     cancelButton.TextColor3 = COLORS.text
     cancelButton.Text = "Cancel"
     cancelButton.ZIndex = 42
@@ -13633,14 +14390,15 @@ do
     local DEFAULTS = {
         aim = false, shoot = false, inventory = false,
         role = true, all = false, scrap = false,
-        simon = true, mines = false,
+        simon = true, objectNames = false, mines = false,
         antiLag = false, fullBright = false, split = false, manual = false,
-        ladder = false, notifications = true, useBlacklist = true, teamMode = false,
-        blockSpectatePov = false,
+        notifications = true, useBlacklist = true, teamMode = false,
+        blockSpectatePov = true,
         fov = 120, hearts = false, lines = false,
         spawnModel = false, rank = false, wins = false, device = false, age = false, cell = false,
         aimBehindWall = false,
-        aimPart = "Legs", aimDelay = 0,
+        aimPart = "Upper", aimDelay = 0,
+        autoPit = false,
     }
     applyPreset = function(state)
         hotkeyEnabled = state.aim
@@ -13650,6 +14408,9 @@ do
         end
         autoClickEnabled = state.shoot
         updateClick(autoClickEnabled)
+        if uiState.autoPitSet then
+            uiState.autoPitSet(state.autoPit == true)
+        end
         uiState.aimBehindWall = state.aimBehindWall and true or false
         if uiState.aimBehindWallUpdate then
             uiState.aimBehindWallUpdate(uiState.aimBehindWall)
@@ -13699,6 +14460,10 @@ do
             clearSeatBarrier()
             uiState.lastSimonText = nil
         end
+                if not state.keepObjectNames then
+            objectNamesEnabled = false
+            clearObjectNameLabels()
+        end
         minesEnabled = state.mines
         updateMines(minesEnabled)
         if not minesEnabled then
@@ -13712,11 +14477,6 @@ do
         uiState.fullBrightSet(state.fullBright)
         if uiState.fullBrightUpdate then
             uiState.fullBrightUpdate(state.fullBright and true or false)
-        end
-        uiState.ladderMaster = state.ladder and true or false
-        ladderFlickSetEnabled(state.ladder)
-        if uiState.ladderUpdate then
-            uiState.ladderUpdate(state.ladder)
         end
         if uiState.blockSpectatePovSet then
             uiState.blockSpectatePovSet(state.blockSpectatePov)
@@ -13741,6 +14501,9 @@ do
         if uiState.teamModeUpdate then
             uiState.teamModeUpdate(uiState.teamMode)
         end
+        if uiState.rootSizeRefresh then
+            uiState.rootSizeRefresh()
+        end
         if state.fov and uiState.setFov then
             uiState.setFov(state.fov)
         end
@@ -13755,6 +14518,173 @@ do
         end
         return state
     end
+    uiState.captureToggles = function()
+        local function flag(getter)
+            return getter ~= nil and getter() and true or false
+        end
+        return {
+            aim = hotkeyEnabled and true or false,
+            shoot = autoClickEnabled and true or false,
+            inventory = inventoryEnabled and true or false,
+            role = roleEnabled and true or false,
+            all = highlightAllEnabled and true or false,
+            scrap = scrapEnabled and true or false,
+            simon = simonEnabled and true or false,
+            mines = minesEnabled and true or false,
+            split = autoSplitSecondEnabled and true or false,
+            manual = splitManualMode and true or false,
+            notifications = notificationsEnabled and true or false,
+            useBlacklist = useBlacklist and true or false,
+            teamMode = uiState.teamMode and true or false,
+            blockSpectatePov = uiState.blockSpectatePov and true or false,
+            aimBehindWall = uiState.aimBehindWall and true or false,
+            rank = showRank and true or false,
+            wins = showWins and true or false,
+            device = uiState.showDevice and true or false,
+            age = uiState.showAge and true or false,
+            cell = uiState.showCell and true or false,
+            hearts = flag(uiState.heartsGet),
+            lines = flag(uiState.linesGet),
+            antiLag = flag(uiState.antiLagGet),
+            fullBright = flag(uiState.fullBrightGet),
+            spawnModel = flag(uiState.spawnModelGet),
+            autoPit = uiState.autoPitOn and true or false,
+        }
+    end
+    -- Loads a config text and pushes it into the live UI (also used for load-on-startup).
+    uiState.applyConfigText = function(text)
+        local function step(fn)
+            local ok, err = pcall(fn)
+            if not ok then
+                warn("[config] " .. tostring(err))
+            end
+        end
+        step(function()
+            uiState.parseConfigText(text)
+        end)
+        step(function()
+            for _, slot in ipairs(COLOR_SLOTS) do
+                if slot.swatch then
+                    slot.swatch.BackgroundColor3 = slot.get()
+                end
+            end
+            if uiState.bombTimerSwatch then
+                uiState.bombTimerSwatch.BackgroundColor3 = uiState.bombTimerColor
+            end
+        end)
+        step(function()
+            local pairsToSync = {
+                { uiState.hlShow, uiState.hlShowSaved },
+                { uiState.simonOpts, uiState.simonOptsSaved },
+                { uiState.lbShow, uiState.lbShowSaved },
+            }
+            for _, pair in ipairs(pairsToSync) do
+                local live, saved = pair[1], pair[2]
+                if live and saved then
+                    for key, value in pairs(saved) do
+                        if live[key] ~= nil then
+                            live[key] = value
+                        end
+                    end
+                end
+            end
+            if uiState.lbEnabledSaved ~= nil and uiState.betterLbSet then
+                uiState.betterLbSet(uiState.lbEnabledSaved)
+            end
+        end)
+        step(function()
+            if uiState.setFov then
+                uiState.setFov(uiState.fovRadius)
+            end
+            if uiState.aimSettingsApply then
+                uiState.aimSettingsApply(uiState.aimPart, uiState.aimShootDelay)
+            end
+        end)
+        step(function()
+            uiState.setUiSounds(uiState.uiSoundsEnabled)
+            if uiState.applyUiOpacity then
+                uiState.applyUiOpacity()
+            end
+            if uiState.themeName then
+                uiState.applyTheme(uiState.themeName, true)
+            end
+            if uiState.updateHlBlacklist then
+                uiState.updateHlBlacklist(uiState.highlightBlacklist)
+            end
+        end)
+        step(function()
+            if uiState.refreshKeybinds then
+                uiState.refreshKeybinds()
+            end
+            if uiState.autoPitSet then
+                uiState.autoPitSet(uiState.autoPitOn)
+            end
+            -- Synchronizacja UI/logiki togglow wczytanych z save'a (parseConfigText ustawia tylko zmienne)
+            if uiState.rootShowUpdate then
+                uiState.rootShowUpdate(uiState.rootShow ~= false)
+            end
+            if uiState.emoteWheelSet then
+                uiState.emoteWheelSet(uiState.emoteWheel == true)
+            end
+            if uiState.autoPromptSet then
+                uiState.autoPromptSet(uiState.autoPrompt == true)
+            end
+            if uiState.wardenTextSet then
+                uiState.wardenTextSet(uiState.wardenText ~= false)
+            end
+            if uiState.ragdollTimeSet then
+                uiState.ragdollTimeSet(uiState.ragdollTimeOn ~= false)
+            end
+            if uiState.rootSizeSet then
+                uiState.rootSizeSet(uiState.rootSizeOn == true)
+            end
+            if uiState.pushCdSet then
+                uiState.pushCdSet(uiState.pushCd == true)
+            end
+            if uiState.panelX and uiState.panelY then
+                frame.Position = UDim2.fromOffset(uiState.panelX, uiState.panelY)
+            end
+        end)
+        step(function()
+            local pending = uiState.pendingToggles
+            if pending then
+                local state = {}
+                for key, value in pairs(DEFAULTS) do
+                    state[key] = value
+                end
+                for key, value in pairs(uiState.captureToggles()) do
+                    state[key] = value
+                end
+                for key, value in pairs(pending) do
+                    state[key] = value
+                end
+                state.fov = uiState.fovRadius
+                state.aimPart = uiState.aimPart
+                state.aimDelay = uiState.aimShootDelay
+                state.keepObjectNames = true
+                applyPreset(state)
+            end
+            uiState.pendingToggles = nil
+        end)
+        step(function()
+            if refreshSavedBlacklist then
+                refreshSavedBlacklist()
+            end
+            if refreshPlayerList then
+                refreshPlayerList()
+            end
+            if uiState.refreshNameLabelsForAll then
+                uiState.refreshNameLabelsForAll()
+            end
+            if refreshRoleHighlights then
+                refreshRoleHighlights()
+            end
+            if clearScrapHighlights and not scrapEnabled then
+                clearScrapHighlights()
+            end
+        end)
+        saveBlacklist()
+    end
         local resetButton = Instance.new("TextButton")
     resetButton.Name = "ResetDefaultsButton"
     resetButton.LayoutOrder = 8
@@ -13763,7 +14693,7 @@ do
     resetButton.BorderSizePixel = 0
     resetButton.AutoButtonColor = false
     resetButton.FontFace = FontKit.SemiBold
-    resetButton.TextSize = 15
+    resetButton.TextSize = 14
     resetButton.TextColor3 = COLORS.text
     resetButton.Text = "Reset to defaults"
     resetButton.ZIndex = 3
@@ -13776,9 +14706,24 @@ do
         resetButton.BackgroundColor3 = COLORS.row
         resetButton.TextColor3 = COLORS.text
     end)
-    uiState.attachTooltip(resetButton,
-        "Restores toggles, colors, hotkeys and panel position.")
-    resetButton.Activated:Connect(function()
+        resetButton.Activated:Connect(function()
+        -- Globalny reset: pierwsze klikniecie uzbraja, drugie faktycznie resetuje.
+        if not resetButton:GetAttribute("ResetArmed") then
+            resetButton:SetAttribute("ResetArmed", true)
+            resetButton.Text = "Click again to confirm"
+            if uiState.notify then
+                uiState.notify("Reset: click again to confirm", COLORS.muted)
+            end
+            task.delay(3.5, function()
+                if resetButton and resetButton.Parent then
+                    resetButton:SetAttribute("ResetArmed", false)
+                    resetButton.Text = "Reset to defaults"
+                end
+            end)
+            return
+        end
+        resetButton:SetAttribute("ResetArmed", false)
+        resetButton.Text = "Reset to defaults"
         applyPreset(preset({}))
         setColorForKey("knife", Color3.fromRGB(255, 60, 60))
         setColorForKey("gun", Color3.fromRGB(255, 80, 200))
@@ -13806,25 +14751,19 @@ do
         if uiState.ragdollTimeSet then
             uiState.ragdollTimeSet(true)
         end
-        uiState.resetGradientPower()
         uiState.resetThemeSliders()
         if uiState.emoteWheelSet then
             uiState.emoteWheelSet(false)
         end
-        if uiState.hideAllPlayersSet then
-            uiState.hideAllPlayersSet(false)
+        if uiState.autoPitSet then
+            uiState.autoPitSet(false)
         end
-        uiState.uiKey = Enum.KeyCode.Backquote
+        uiState.uiKey = Enum.KeyCode.RightShift
         uiState.unlockKey = Enum.KeyCode.R
-        uiState.ladderKey = Enum.KeyCode.Q
         uiState.aimKey = Enum.UserInputType.MouseButton2
         uiState.spawnKey = Enum.KeyCode.Z
         uiState.emoteKey = Enum.KeyCode.LeftAlt
         uiState.hlKey = nil
-        uiState.recKey = Enum.KeyCode.E
-        if uiState.recSetEnabled then
-            uiState.recSetEnabled(false)
-        end
         uiState.panelX = nil
         uiState.panelY = nil
         frame.Position = UDim2.new(0, 12, 0.5, -math.floor(uiState.panelH / 2))
@@ -13839,6 +14778,83 @@ do
         end
         saveBlacklist()
         notify("Reset to defaults", COLORS.accent)
+    end)
+            local settingsPresetButton = Instance.new("TextButton")
+    settingsPresetButton.Name = "SettingsPresetButton"
+    settingsPresetButton.LayoutOrder = 9
+    settingsPresetButton.Size = UDim2.new(1, 0, 0, 26)
+    settingsPresetButton.BackgroundColor3 = COLORS.row
+    settingsPresetButton.BorderSizePixel = 0
+    settingsPresetButton.AutoButtonColor = false
+    settingsPresetButton.FontFace = FontKit.SemiBold
+    settingsPresetButton.TextSize = 14
+    settingsPresetButton.TextColor3 = COLORS.text
+    settingsPresetButton.Text = "Settings preset"
+    settingsPresetButton.ZIndex = 3
+    settingsPresetButton.Parent = groups.config
+    addCorner(settingsPresetButton, 6)
+    addStroke(settingsPresetButton, 0.3)
+    addHover(settingsPresetButton)
+    addPressEffect(settingsPresetButton)
+    onRepaint(function()
+        settingsPresetButton.BackgroundColor3 = COLORS.row
+        settingsPresetButton.TextColor3 = COLORS.text
+    end)
+    settingsPresetButton.Activated:Connect(function()
+                setColorForKey("knife", Color3.fromRGB(255, 60, 60))
+        setColorForKey("gun", Color3.fromRGB(255, 80, 200))
+        setColorForKey("bomb", Color3.fromRGB(170, 90, 255))
+        setColorForKey("bombtimer", Color3.fromRGB(170, 90, 255))
+        setColorForKey("seeker", Color3.fromRGB(255, 150, 0))
+        setColorForKey("yard", Color3.fromRGB(0, 230, 140))
+        setColorForKey("forcefield", Color3.fromRGB(60, 150, 255))
+        setColorForKey("scrap", Color3.fromRGB(255, 230, 80))
+        setColorForKey("all", Color3.fromRGB(169, 169, 169))
+        setColorForKey("blacklist", Color3.fromRGB(90, 230, 90))
+        for _, slot in ipairs(COLOR_SLOTS) do
+            if slot.swatch then
+                slot.swatch.BackgroundColor3 = slot.get()
+            end
+        end
+                uiState.highlightBlacklist = false
+        if uiState.updateHlBlacklist then
+            uiState.updateHlBlacklist(false)
+        end
+        uiState.setUiSounds(true)
+        uiState.applyTheme("Mauve", true)
+        if uiState.setFov then
+            uiState.setFov(257)
+        end
+        uiState.uiKey = Enum.KeyCode.RightShift
+        uiState.unlockKey = Enum.KeyCode.R
+        uiState.aimKey = Enum.UserInputType.MouseButton2
+        uiState.spawnKey = Enum.KeyCode.Z
+        uiState.emoteKey = Enum.KeyCode.LeftAlt
+        uiState.hlKey = nil
+        if uiState.refreshKeybinds then
+            uiState.refreshKeybinds()
+        end
+        uiState.panelX, uiState.panelY = 93, 415
+        frame.Position = UDim2.fromOffset(93, 415)
+                table.clear(blacklist)
+        if refreshSavedBlacklist then
+            refreshSavedBlacklist()
+        end
+        if refreshPlayerList then
+            refreshPlayerList()
+        end
+                if not roleEnabled and not highlightAllEnabled then
+            clearRoleHighlights()
+            clearNameGuis()
+        end
+        if refreshRoleHighlights then
+            refreshRoleHighlights()
+        end
+        if clearScrapHighlights then
+            clearScrapHighlights()
+        end
+        saveBlacklist()
+        notify("Settings preset applied", COLORS.accent)
     end)
     end
     createPresetsUI()
@@ -13974,19 +14990,23 @@ end
             end
         end
     end
-    local function apply(value)
+    local function apply(value, skipFade)
         local scale = MIN_SCALE + (1 - MIN_SCALE) * value
-        panelScale.Scale = scale
+        local base = uiState.baseScale or 1
+        panelScale.Scale = scale * base
         for _, shadowScale in ipairs(shadowScales) do
-            shadowScale.Scale = scale
+            shadowScale.Scale = scale * base
         end
                         frame.Position = UDim2.new(
             shownPosition.X.Scale,
-            shownPosition.X.Offset + frame.Size.X.Offset * (1 - scale) / 2,
+            shownPosition.X.Offset + frame.Size.X.Offset * base * (1 - scale) / 2,
             shownPosition.Y.Scale,
-            shownPosition.Y.Offset + frame.Size.Y.Offset * (1 - scale) / 2
+            shownPosition.Y.Offset + frame.Size.Y.Offset * base * (1 - scale) / 2
         )
         local fade = 1 - math.clamp(value, 0, 1)
+        if skipFade then
+            return
+        end
         for _, entry in ipairs(originals) do
             local inst, prop, original = entry[1], entry[2], entry[3]
             pcall(function()
@@ -13995,6 +15015,49 @@ end
         end
     end
     progress.Changed:Connect(apply)
+    -- MOBILE: skaluje panel, zeby miescil sie na malym ekranie (telefon)
+    uiState.baseScale = 1
+    uiState.uiSize = uiState.uiSize or 1 -- 1 = pelny rozmiar (najostrzejszy tekst); ustawiane suwakiem "UI scale"
+    local function updateBaseScale()
+        local cam = workspace.CurrentCamera
+        if not cam then
+            return
+        end
+        local vp = cam.ViewportSize
+        local w, h = frame.Size.X.Offset, frame.Size.Y.Offset
+        if w <= 0 or h <= 0 then
+            return
+        end
+        local fit = math.min((vp.X - 16) / w, (vp.Y - 16) / h)
+        local base = math.clamp(math.min(fit, uiState.uiSize or 1), 0.4, 1.25)
+        if progress.Value >= 0.999 then
+            shownPosition = frame.Position
+        end
+        uiState.baseScale = base
+        shownPosition = UDim2.fromOffset(
+            math.clamp(shownPosition.X.Offset, 0, math.max(0, vp.X - w * base)),
+            math.clamp(shownPosition.Y.Offset, 0, math.max(0, vp.Y - h * base))
+        )
+        -- Przy w pelni widocznym panelu nie nadpisujemy przezroczystosci "oryginalami":
+        -- zmiana rozmiaru (np. zwijanie sidebaru) cofala fade tekstow zakladek.
+        apply(progress.Value, progress.Value >= 0.999)
+    end
+    uiState.updateBaseScale = updateBaseScale
+    updateBaseScale()
+    frame:GetPropertyChangedSignal("Size"):Connect(updateBaseScale)
+    do
+        local function hookCamera()
+            local cam = workspace.CurrentCamera
+            if cam then
+                cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateBaseScale)
+            end
+        end
+        hookCamera()
+        workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+            hookCamera()
+            updateBaseScale()
+        end)
+    end
     local function setShown(state)
         if state == shown then
             return
@@ -14005,6 +15068,9 @@ end
             currentTween:Cancel()
         end
         if not state then
+            for _, resetHover in ipairs(uiState.titleHoverResets or {}) do
+                resetHover()
+            end
                         if progress.Value >= 0.999 then
                 shownPosition = frame.Position
                 collect()
@@ -14016,9 +15082,16 @@ end
             if uiState.closeAimWindow then
                 uiState.closeAimWindow()
             end
+            if uiState.closeSimonWindow then
+                uiState.closeSimonWindow()
+            end
+            if uiState.closeChangePovWindow then
+                uiState.closeChangePovWindow()
+            end
+            if uiState.closeLeaderboardWindow then
+                uiState.closeLeaderboardWindow()
+            end
         else
-            if uiState.setAnimatedBgHidden then
-                uiState.setAnimatedBgHidden(false)             end
             frame.Visible = true
             if #originals == 0 then
                 collect()
@@ -14037,17 +15110,10 @@ end
         thisTween.Completed:Connect(function(playbackState)
             if playbackState == Enum.PlaybackState.Completed and not shown then
                 frame.Visible = false
-                if uiState.setAnimatedBgHidden then
-                    uiState.setAnimatedBgHidden(true)                 end
-                                frame.Position = shownPosition
+                frame.Position = shownPosition
             end
         end)
         thisTween:Play()
-    end
-    function uiState.setUiShown(state)
-        if gui.Parent then
-            setShown(state and true or false)
-        end
     end
     UserInputService.InputBegan:Connect(function(input, gameProcessed)
         if uiState.capturing then
@@ -14059,6 +15125,82 @@ end
             end
         end
     end)
+    function uiState.toggleUi()
+        if gui.Parent then
+            setShown(not shown)
+        end
+    end
+    -- MOBILE: przycisk otwierajacy / zamykajacy menu (tylko na urzadzeniach z dotykiem)
+    if UserInputService.TouchEnabled then
+        local SIZE = 44
+        local menuButton = Instance.new("ImageButton")
+        menuButton.Name = "MobileMenuButton"
+        menuButton.AnchorPoint = Vector2.new(0, 0)
+        menuButton.Size = UDim2.fromOffset(SIZE, SIZE)
+        menuButton.Position = UDim2.fromOffset(12, 64)
+        menuButton.BackgroundColor3 = COLORS.panel
+        menuButton.BackgroundTransparency = 0.1
+        menuButton.AutoButtonColor = false
+        menuButton.BorderSizePixel = 0
+        menuButton.Image = uiState.logoImage and uiState.logoImage.Image or ""
+        menuButton.ScaleType = Enum.ScaleType.Fit
+        menuButton.ZIndex = 60
+        menuButton:SetAttribute("NoTheme", true)
+        menuButton.Parent = gui
+        local mbCorner = Instance.new("UICorner")
+        mbCorner.CornerRadius = UDim.new(0, 12)
+        mbCorner.Parent = menuButton
+        local mbPad = Instance.new("UIPadding")
+        mbPad.PaddingTop = UDim.new(0, 5)
+        mbPad.PaddingBottom = UDim.new(0, 5)
+        mbPad.PaddingLeft = UDim.new(0, 5)
+        mbPad.PaddingRight = UDim.new(0, 5)
+        mbPad.Parent = menuButton
+        local mbStroke = Instance.new("UIStroke")
+        mbStroke.Color = COLORS.border
+        mbStroke.Thickness = 1
+        mbStroke.Parent = menuButton
+        onRepaint(function()
+            menuButton.BackgroundColor3 = COLORS.panel
+            mbStroke.Color = COLORS.border
+        end)
+        -- tap = pokaz/ukryj menu, przeciagniecie = przesun przycisk
+        local pressInput, pressPos, startPos, moved = nil, nil, nil, false
+        menuButton.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.Touch
+                or input.UserInputType == Enum.UserInputType.MouseButton1
+            then
+                pressInput = input
+                pressPos = input.Position
+                startPos = menuButton.Position
+                moved = false
+            end
+        end)
+        UserInputService.InputChanged:Connect(function(input)
+            if pressInput and (input == pressInput
+                or input.UserInputType == Enum.UserInputType.MouseMovement)
+            then
+                local delta = input.Position - pressPos
+                if moved or delta.Magnitude > 8 then
+                    moved = true
+                    local cam = workspace.CurrentCamera
+                    local vp = cam and cam.ViewportSize or Vector2.new(800, 400)
+                    menuButton.Position = UDim2.fromOffset(
+                        math.clamp(startPos.X.Offset + delta.X, 0, math.max(0, vp.X - SIZE)),
+                        math.clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, vp.Y - SIZE))
+                    )
+                end
+            end
+        end)
+        UserInputService.InputEnded:Connect(function(input)
+            if pressInput and input == pressInput then
+                pressInput = nil
+                if not moved then
+                    uiState.toggleUi()
+                end
+            end
+        end)
+    end
 end)()
 do
     local bindRows = {}
@@ -14092,7 +15234,7 @@ do
         label.Position = UDim2.fromOffset(8, 0)
         label.BackgroundTransparency = 1
         label.FontFace = FontKit.Medium
-        label.TextSize = 14
+        label.TextSize = 13
         label.TextColor3 = COLORS.text
         label.TextXAlignment = Enum.TextXAlignment.Left
         label.Text = title
@@ -14107,7 +15249,7 @@ do
         button.BorderSizePixel = 0
         button.AutoButtonColor = false
         button.FontFace = FontKit.SemiBold
-        button.TextSize = 13
+        button.TextSize = 12
         button.TextColor3 = COLORS.muted
         button.ZIndex = 4
         button.Parent = row
@@ -14122,8 +15264,7 @@ do
             button.TextColor3 = COLORS.accent
             notify("Press a key to rebind (" .. title .. ")")
         end)
-        uiState.attachTooltip(button, "Click, then press a new key. Esc cancels.")
-    end
+            end
     addBindRow("uiKey", "Show / Hide UI", 1)
     addBindRow("unlockKey", "Unlock Input", 2)
     function uiState.refreshKeybinds()
@@ -14145,11 +15286,8 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
         return
     end
         if input.KeyCode == uiState.unlockKey and not gameProcessed then
-        local wasLocked = uiState.simonBlocksActive
         clearSimonBlocks()
-        if wasLocked then
-            notify("Unlocked Input")
-        end
+        notify("Unlocked Input")
     end
         if uiState.matchesBind(input, uiState.hlKey)
         and (input.UserInputType ~= Enum.UserInputType.Keyboard or not gameProcessed)
@@ -14157,12 +15295,6 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
     then
         uiState.hlToggleMaster()
         return
-    end
-        if uiState.matchesBind(input, uiState.ladderKey) and not gameProcessed then
-        if uiState.ladderMaster then
-            local on = ladderFlickToggle()
-            notifyToggle("Auto Ladder Flick on", "Auto Ladder Flick off", on)
-        end
     end
         if uiState.matchesBind(input, uiState.spawnKey) and not gameProcessed then
         local on = uiState.spawnModelToggle()
@@ -14202,7 +15334,7 @@ UserInputService.InputBegan:Connect(function(input)
         uiState.refreshKeybinds()
     end
 end)
-do
+;(function()
 local function sendPress(x, y, pressed)
     VirtualInputManager:SendMouseButtonEvent(x, y, 0, pressed, game, 0)
 end
@@ -14234,64 +15366,10 @@ local function hasShootTool()
     end
     return false
 end
-local THREED_DIR_SCALE = 500
-local THREED_SEND_HIT_PART = true
-local function findThreeDEvent(character)
-    local tool = character and character:FindFirstChild("Pistol")
-    if not (tool and tool:IsA("Tool")) then
-        return nil
-    end
-    local event = tool:FindFirstChild("FireRequest")
-    if event and event:IsA("RemoteEvent") then
-        return event
-    end
-    return nil
-end
-local function threeDHitPart(targetRoot)
-    local character = targetRoot.Parent
-    local mode = uiState.aimPart
-    if character then
-        if mode == "Head" then
-            local head = character:FindFirstChild("Head")
-            if head and head:IsA("BasePart") then
-                return head
-            end
-        elseif mode == "Legs" then
-            for _, name in ipairs(uiState.aimLegParts) do
-                local part = character:FindFirstChild(name)
-                if part and part:IsA("BasePart") then
-                    return part
-                end
-            end
-        end
-    end
-    return targetRoot
-end
-local function fireThreeD(event, camera, targetRoot)
-    local point = uiState.aimPartPoint(targetRoot, camera)
-    local velocity = targetRoot.AssemblyLinearVelocity
-    local lead = velocity * 0.06
-    if lead.Magnitude > 3 then
-        lead = lead.Unit * 3
-    end
-    local hitPosition = point + lead
-    local origin = camera.CFrame.Position
-    local direction = (hitPosition - origin).Unit * THREED_DIR_SCALE
-    pcall(function()
-        event:FireServer(
-            origin,
-            direction,
-            workspace:GetServerTimeNow(),
-            THREED_SEND_HIT_PART and threeDHitPart(targetRoot) or nil,
-            hitPosition
-        )
-    end)
-end
 local function autoClick()
     local character = player.Character
     local humanoid = lockedHumanoid
-        local threeD = uiState.threeDClickEnabled == true
-        local shouldShoot = (autoClickEnabled or threeD)
+        local shouldShoot = autoClickEnabled
         and lockActive
         and targetVisibleNow
         and lockedTarget ~= nil
@@ -14303,13 +15381,7 @@ local function autoClick()
         uiState.aimShootSince = nil
         return
     end
-        local threeDEvent = threeD and findThreeDEvent(character) or nil
-    if threeD then
-        if not threeDEvent then
-            uiState.aimShootSince = nil
-            return
-        end
-    elseif not hasShootTool() then
+    if not hasShootTool() then
         uiState.aimShootSince = nil
         return
     end
@@ -14342,10 +15414,6 @@ local function autoClick()
         uiState.aimShootSince = nil
     end
     local viewport = camera.ViewportSize
-    if threeD then
-        fireThreeD(threeDEvent, camera, lockedTarget)
-        return
-    end
     local x, y = viewport.X / 2, viewport.Y / 2
     sendPress(x, y, true)
     sendPress(x, y, false)
@@ -14356,7 +15424,7 @@ RunService:BindToRenderStep(
     Enum.RenderPriority.Camera.Value + 11,
     autoClick
 )
-end
+end)()
 ;(function()
 local active = true
 local heartsEnabled = true
@@ -14456,7 +15524,7 @@ local function createLifeGui(targetPlayer)
     text.AutomaticSize = Enum.AutomaticSize.XY
     text.Size = UDim2.fromOffset(0, 0)
     text.FontFace = FontKit.SemiBold
-    text.TextSize = 13
+    text.TextSize = 12
     text.TextColor3 = Color3.fromRGB(255, 130, 130)
     text.TextStrokeColor3 = Color3.new(0, 0, 0)
     text.TextStrokeTransparency = 0.3
@@ -14511,6 +15579,9 @@ function uiState.heartsSet(state)
     else
         clearLifeGuis()
     end
+    return heartsEnabled
+end
+function uiState.heartsGet()
     return heartsEnabled
 end
 function uiState.heartsToggle()
@@ -14713,6 +15784,9 @@ end)()
         else
             clearLines()
         end
+        return linesEnabled
+    end
+    function uiState.linesGet()
         return linesEnabled
     end
     function uiState.linesToggle()
@@ -14956,6 +16030,420 @@ end)()
     end
     uiState.flattenGroupRows()
 end)()
+-- ====== AUTO PIT (Color Drop) ======
+;(function()
+    local LocalPlayer = player
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local TICK = 0.1
+    local CLEAR_WEIGHT = 100 -- im wyzsze, tym bardziej woli kafel daleko od dziur (kosztem dluzszej drogi)
+    local NEIGH = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+    local PALETTE = {
+        { name = "RED", tile = Color3.fromRGB(190, 48, 42), ui = Color3.fromRGB(235, 72, 60) },
+        { name = "BLUE", tile = Color3.fromRGB(40, 92, 200), ui = Color3.fromRGB(80, 140, 255) },
+        { name = "GREEN", tile = Color3.fromRGB(48, 150, 66), ui = Color3.fromRGB(70, 205, 100) },
+        { name = "YELLOW", tile = Color3.fromRGB(255, 135, 0), ui = Color3.fromRGB(255, 196, 40) },
+    }
+
+    local targetColor = nil
+    local lastGoalKey = nil
+    local shiftHeld = false
+    local moving = false
+    local alive = true
+    local connections = {}
+
+    local function setShift(v)
+        if v == shiftHeld then
+            return
+        end
+        shiftHeld = v
+        pcall(function()
+            VirtualInputManager:SendKeyEvent(v, Enum.KeyCode.LeftShift, false, game)
+        end)
+    end
+
+    local function colorDistance(a, b)
+        return (a.R - b.R) ^ 2 + (a.G - b.G) ^ 2 + (a.B - b.B) ^ 2
+    end
+
+    local function paletteOf(c)
+        local best, bestD = nil, math.huge
+        for _, p in ipairs(PALETTE) do
+            local d = colorDistance(c, p.tile)
+            if d < bestD then
+                best, bestD = p, d
+            end
+        end
+        return bestD <= 0.05 and best or nil
+    end
+
+    -- ====== wykrywanie docelowego koloru ======
+    local function parseColor(v, depth)
+        depth = depth or 0
+        local t = typeof(v)
+        if t == "string" then
+            local up = v:upper()
+            for _, p in ipairs(PALETTE) do
+                if up:find(p.name, 1, true) then
+                    return p
+                end
+            end
+        elseif t == "Color3" then
+            local p = paletteOf(v)
+            if p then
+                return p
+            end
+            for _, q in ipairs(PALETTE) do
+                if colorDistance(v, q.ui) <= 0.05 then
+                    return q
+                end
+            end
+        elseif t == "table" and depth < 3 then
+            for _, x in pairs(v) do
+                local p = parseColor(x, depth + 1)
+                if p then
+                    return p
+                end
+            end
+        end
+        return nil
+    end
+
+    local function onRemote(remoteName, ...)
+        local args = table.pack(...)
+        local action = args[1]
+        if remoteName == "ColorDropFX" and action == "reset" then
+            targetColor = nil
+        end
+        local isFxNoise = action == "crack" or action == "shrink" or action == "drop"
+            or action == "restore" or action == "reset"
+        if isFxNoise or not remoteName:lower():find("color") then
+            return
+        end
+        for i = 1, args.n do
+            local p = parseColor(args[i])
+            if p then
+                targetColor = p
+                return
+            end
+        end
+    end
+
+    task.spawn(function()
+        local ok, folder = pcall(function()
+            return ReplicatedStorage:WaitForChild("Remotes", 10):WaitForChild("Game", 10)
+        end)
+        if not ok or not folder or not alive then
+            return
+        end
+        for _, remote in ipairs(folder:GetChildren()) do
+            if remote:IsA("RemoteEvent") then
+                table.insert(connections, remote.OnClientEvent:Connect(function(...)
+                    onRemote(remote.Name, ...)
+                end))
+            end
+        end
+    end)
+
+    local function scanAttributes()
+        for _, holder in ipairs({ workspace, LocalPlayer }) do
+            for k, v in pairs(holder:GetAttributes()) do
+                local lk = k:lower()
+                if (lk:find("color") or lk:find("target") or lk:find("call") or lk:find("safe"))
+                    and k ~= "ColorDropActive" and k ~= "ColorDropCrumble" and k ~= "ColorBlindShapes"
+                then
+                    local p = parseColor(v)
+                    if p then
+                        targetColor = p
+                        return
+                    end
+                end
+            end
+        end
+    end
+
+    -- ====== arena ======
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Include
+
+    local tilesFolder, tileList, tileListAt = nil, {}, 0
+    local function getTileList()
+        local arena = workspace:FindFirstChild("ColorDropArena")
+        local tiles = arena and arena:FindFirstChild("Tiles")
+        if tiles ~= tilesFolder or os.clock() - tileListAt > 2 then
+            tilesFolder, tileListAt = tiles, os.clock()
+            tileList = {}
+            if tiles then
+                for _, t in ipairs(tiles:GetChildren()) do
+                    if t:IsA("BasePart") then
+                        table.insert(tileList, t)
+                    end
+                end
+            end
+        end
+        return tilesFolder, tileList
+    end
+
+    local function getCrackedSet()
+        local set = {}
+        local fx = workspace:FindFirstChild("ColorDropLocalFX")
+        if fx then
+            for _, c in ipairs(fx:GetChildren()) do
+                if c:IsA("SelectionBox") and c.Name == "Crack" and c.Adornee then
+                    set[c.Adornee] = true
+                end
+            end
+        end
+        return set
+    end
+
+    -- ====== szukanie drogi i ruch ======
+    local function walkStep(hrp, hum, list, cracked, under, center, pitchX, pitchZ)
+        local origin = center.Position
+        local map, idxOf = {}, {}
+        for _, t in ipairs(list) do
+            local gx = math.floor((t.Position.X - origin.X) / pitchX + 0.5)
+            local gz = math.floor((t.Position.Z - origin.Z) / pitchZ + 0.5)
+            map[gx .. "," .. gz] = t
+            idxOf[t] = { gx, gz }
+        end
+
+        local startTile = under or center
+        local s = idxOf[startTile]
+        if not s then
+            return
+        end
+        local startKey = s[1] .. "," .. s[2]
+
+        local function safe(t)
+            return t.Transparency < 0.99 and not cracked[t]
+        end
+        local function isTarget(t)
+            return targetColor ~= nil and paletteOf(t.Color) == targetColor
+        end
+
+        -- odleglosc (w kaflach) od najblizszej dziury / pekajacego / zlego koloru / krawedzi mapy
+        local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
+        for _, ij in pairs(idxOf) do
+            minX, maxX = math.min(minX, ij[1]), math.max(maxX, ij[1])
+            minZ, maxZ = math.min(minZ, ij[2]), math.max(maxZ, ij[2])
+        end
+        local clear, cq, ch = {}, {}, 1
+        for key, t in pairs(map) do
+            if not (safe(t) and (not targetColor or isTarget(t))) then
+                clear[key] = 0
+                table.insert(cq, idxOf[t])
+            end
+        end
+        while ch <= #cq do
+            local c = cq[ch]
+            ch += 1
+            local d = clear[c[1] .. "," .. c[2]]
+            for ddx = -1, 1 do
+                for ddz = -1, 1 do
+                    local nx, nz = c[1] + ddx, c[2] + ddz
+                    local nk = nx .. "," .. nz
+                    if map[nk] and clear[nk] == nil then
+                        clear[nk] = d + 1
+                        table.insert(cq, { nx, nz })
+                    end
+                end
+            end
+        end
+
+        -- jeden BFS: najlepszy kafel celu oraz (awaryjnie) najblizszy bezpieczny
+        local visited = { [startKey] = true }
+        local parent, dist = {}, { [startKey] = 0 }
+        local queue, head = { { s[1], s[2] } }, 1
+        local bestKey, bestScore, anySafeKey
+        while head <= #queue do
+            local cur = queue[head]
+            head += 1
+            local key = cur[1] .. "," .. cur[2]
+            local tile = map[key]
+            if tile and safe(tile) then
+                anySafeKey = anySafeKey or key
+                if isTarget(tile) then
+                    local edge = math.min(cur[1] - minX, maxX - cur[1], cur[2] - minZ, maxZ - cur[2]) + 1
+                    local score = math.min(clear[key] or 99, edge) * CLEAR_WEIGHT - dist[key]
+                    if key == lastGoalKey then
+                        score += 1.5 -- histereza, zeby nie skakal miedzy celami
+                    end
+                    if not bestScore or score > bestScore then
+                        bestScore, bestKey = score, key
+                    end
+                end
+            end
+            for _, n in ipairs(NEIGH) do
+                local nx, nz = cur[1] + n[1], cur[2] + n[2]
+                local nk = nx .. "," .. nz
+                local nt = map[nk]
+                if nt and not visited[nk] and safe(nt) then
+                    visited[nk] = true
+                    parent[nk] = key
+                    dist[nk] = dist[key] + 1
+                    table.insert(queue, { nx, nz })
+                end
+            end
+        end
+
+        local startBad = not safe(startTile)
+        if bestKey then
+            lastGoalKey = bestKey
+        end
+        local goalKey = bestKey or (startBad and anySafeKey) or nil
+        if not goalKey then
+            setShift(false)
+            return
+        end
+
+        -- juz stoimy na celu i nie peka: stan na srodku kafla
+        if goalKey == startKey and not startBad then
+            setShift(false)
+            local tp = startTile.Position
+            local off = Vector3.new(tp.X - hrp.Position.X, 0, tp.Z - hrp.Position.Z).Magnitude
+            if off > 0.6 then
+                moving = true
+                hum:MoveTo(Vector3.new(tp.X, hrp.Position.Y, tp.Z))
+            else
+                hum:MoveTo(hrp.Position)
+                moving = false
+            end
+            return
+        end
+
+        local step = goalKey
+        while parent[step] and parent[step] ~= startKey do
+            step = parent[step]
+        end
+        local dest = map[step].Position
+        setShift(true)
+        moving = true
+        hum:MoveTo(Vector3.new(dest.X, hrp.Position.Y, dest.Z))
+    end
+
+    local function stopMoving()
+        setShift(false)
+        if not moving then
+            return
+        end
+        moving = false
+        local character = LocalPlayer.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        local hrp = character and character:FindFirstChild("HumanoidRootPart")
+        if hum and hrp then
+            hum:MoveTo(hrp.Position)
+        end
+    end
+
+    local function tick()
+        scanAttributes()
+        if workspace:GetAttribute("ColorDropActive") ~= true
+            or LocalPlayer:GetAttribute("IsEliminated") == true
+        then
+            setShift(false)
+            moving = false
+            return
+        end
+
+        local character = LocalPlayer.Character
+        local hrp = character and character:FindFirstChild("HumanoidRootPart")
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        local folder, list = getTileList()
+        if not (hrp and hum and folder) then
+            setShift(false)
+            return
+        end
+
+        rayParams.FilterDescendantsInstances = { folder }
+        local hit = workspace:Raycast(hrp.Position, Vector3.new(0, -12, 0), rayParams)
+        local under = hit and hit.Instance or nil
+
+        local center, centerDist = nil, math.huge
+        for _, t in ipairs(list) do
+            local dx, dz = t.Position.X - hrp.Position.X, t.Position.Z - hrp.Position.Z
+            local d = math.sqrt(dx * dx + dz * dz)
+            if d < centerDist then
+                center, centerDist = t, d
+            end
+        end
+        if not center then
+            setShift(false)
+            return
+        end
+
+        -- rozstaw kafelkow (z odstepami)
+        local pitchX, pitchZ = math.huge, math.huge
+        local cp = center.Position
+        for _, t in ipairs(list) do
+            if t ~= center then
+                local dx, dz = math.abs(t.Position.X - cp.X), math.abs(t.Position.Z - cp.Z)
+                if dz < 0.5 and dx > 0.1 and dx < pitchX then
+                    pitchX = dx
+                end
+                if dx < 0.5 and dz > 0.1 and dz < pitchZ then
+                    pitchZ = dz
+                end
+            end
+        end
+        if pitchX == math.huge then
+            pitchX = math.max(center.Size.X, 0.1)
+        end
+        if pitchZ == math.huge then
+            pitchZ = math.max(center.Size.Z, 0.1)
+        end
+
+        walkStep(hrp, hum, list, getCrackedSet(), under, center, pitchX, pitchZ)
+    end
+
+    -- ====== UI ======
+    local button, update = createToggle(
+        "Auto Pit", 1, uiState.autoPitOn == true, uiState.gameGroups.thePit,
+        "Color Drop: walks to the safest tile of the called color and sprints there."
+    )
+
+    function uiState.autoPitSet(state)
+        uiState.autoPitOn = state and true or false
+        update(uiState.autoPitOn)
+        if not uiState.autoPitOn then
+            stopMoving()
+        end
+        return uiState.autoPitOn
+    end
+
+    function uiState.autoPitUnload()
+        alive = false
+        uiState.autoPitOn = false
+        stopMoving()
+        for _, connection in ipairs(connections) do
+            connection:Disconnect()
+        end
+        table.clear(connections)
+    end
+
+    button.Activated:Connect(function()
+        local on = uiState.autoPitSet(not uiState.autoPitOn)
+        saveBlacklist()
+        notifyToggle("Auto Pit on", "Auto Pit off", on)
+    end)
+
+    task.spawn(function()
+        while alive do
+            task.wait(TICK)
+            if alive and uiState.autoPitOn then
+                local ok, err = pcall(tick)
+                if not ok then
+                    setShift(false)
+                    warn("[Auto Pit] " .. tostring(err))
+                end
+            end
+        end
+    end)
+
+    if uiState.flattenGroupRows then
+        uiState.flattenGroupRows()
+    end
+    uiState.autoPitSet(uiState.autoPitOn)
+end)()
 do
     local ProximityPromptService = game:GetService("ProximityPromptService")
     local TARGET_TEXT = "pick up"
@@ -15033,9 +16521,1107 @@ do
     local charConn = nil
     local lastAt = -10
     local token = 0
+    -- Custom Emote Wheel UI (zamiennik wheela z gry; w razie bledu spada do oryginalnego)
+    local EmoteWheelUI = (function()
+        -- EmoteWheelUI v2: custom replacement for ReplicatedStorage.EmoteWheel.Wheel
+        -- API identical to the game's module: IsOpen(), Show(callback), Hide()
+        -- callback(id): id = emoteId, "" = stop, nil = closed without choosing
+        --
+        -- Usage: local wheel = EmoteWheelUI.new({ colors = function() return COLORS end })
+        --   colors: returns a table with panel / row / rowHover / accent / text / muted (script theme)
+
+        local Players = game:GetService("Players")
+        local UserInputService = game:GetService("UserInputService")
+        local ContextActionService = game:GetService("ContextActionService")
+        local RunService = game:GetService("RunService")
+        local TweenService = game:GetService("TweenService")
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+        local HttpService = game:GetService("HttpService")
+
+        local M = {}
+
+        local PER_PAGE = 8
+        local FAV_SLOTS = 3
+        local FAV_FILE = "atropine_emote_favorites.json"
+        local DANGER = Color3.fromRGB(235, 90, 105)
+
+        local TI = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        local TI_OPEN = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+        local TI_CLOSE = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+        local NUM_KEYS = {
+            [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4,
+            [Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6, [Enum.KeyCode.Seven] = 7, [Enum.KeyCode.Eight] = 8,
+            [Enum.KeyCode.KeypadOne] = 1, [Enum.KeyCode.KeypadTwo] = 2, [Enum.KeyCode.KeypadThree] = 3,
+            [Enum.KeyCode.KeypadFour] = 4, [Enum.KeyCode.KeypadFive] = 5, [Enum.KeyCode.KeypadSix] = 6,
+            [Enum.KeyCode.KeypadSeven] = 7, [Enum.KeyCode.KeypadEight] = 8,
+        }
+
+        local function tween(obj, props, info)
+            TweenService:Create(obj, info or TI, props):Play()
+        end
+
+        local function make(class, props, children)
+            local obj = Instance.new(class)
+            local parent = nil
+            for k, v in pairs(props) do
+                if k == "Parent" then
+                    parent = v
+                else
+                    obj[k] = v
+                end
+            end
+            for _, child in ipairs(children or {}) do
+                child.Parent = obj
+            end
+            if parent then
+                obj.Parent = parent
+            end
+            return obj
+        end
+
+        local function round(parent, radius)
+            return make("UICorner", { CornerRadius = radius or UDim.new(1, 0), Parent = parent })
+        end
+
+        local function usingPad()
+            if UserInputService:GetLastInputType() == Enum.UserInputType.Gamepad1 then
+                return true
+            end
+            return UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled
+        end
+
+        function M.new(opts)
+            opts = opts or {}
+
+            local LocalPlayer = Players.LocalPlayer
+            local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+            local wheelFolder = ReplicatedStorage:FindFirstChild("EmoteWheel")
+            local Rig = wheelFolder and wheelFolder:FindFirstChild("Rig")
+            local Config = require(ReplicatedStorage:WaitForChild("CustomizationConfig"))
+            local GetState = ReplicatedStorage:WaitForChild("Customization"):WaitForChild("GetState")
+
+            local self = {}
+
+            -- gui refs
+            local gui, backdrop, root, scaleObj, disc, hub
+            local viewport, worldModel, nameLabel, subLabel
+            local pagerLabel, prevBtn, nextBtn, hintLabel
+            local favPanel, favTitle
+            local favButtons = {}
+            local themed = {} -- { inst, prop, key }
+
+            -- state
+            local emotes, byId = {}, {}
+            local builtAt = -1000
+            local page, pages = 1, 1
+            local slots = {}
+            local hovered = nil
+            local favHover = nil
+            local isOpen, busy = false, false
+            local callback = nil
+            local renderConn, wheelConn = nil, nil
+            local padVec = nil
+            local hintToken = 0
+
+            -- preview
+            local previewToken = 0
+            local previewRig, previewCam, previewTrack, previewId = nil, nil, nil, nil
+
+            ---------------------------------------------------------------- theme
+            local function theme()
+                local c = nil
+                if opts.colors then
+                    local ok, r = pcall(opts.colors)
+                    if ok and type(r) == "table" then
+                        c = r
+                    end
+                end
+                c = c or {}
+                return {
+                    panel = c.panel or Color3.fromRGB(18, 16, 26),
+                    row = c.row or Color3.fromRGB(30, 27, 42),
+                    rowHover = c.rowHover or Color3.fromRGB(43, 38, 60),
+                    accent = c.accent or Color3.fromRGB(160, 110, 255),
+                    text = c.text or Color3.fromRGB(241, 237, 251),
+                    muted = c.muted or Color3.fromRGB(144, 135, 172),
+                }
+            end
+
+            local function reg(inst, prop, key)
+                table.insert(themed, { inst, prop, key })
+                local t = theme()
+                inst[prop] = t[key]
+            end
+
+            local function applyTheme()
+                local t = theme()
+                for _, e in ipairs(themed) do
+                    if e[1] and e[1].Parent then
+                        e[1][e[2]] = t[e[3]]
+                    end
+                end
+            end
+
+            ---------------------------------------------------------------- favorites (saved to a file)
+            local favs = {} -- [1..3] = emoteId
+
+            local function loadFavs()
+                if type(isfile) ~= "function" or type(readfile) ~= "function" then
+                    return
+                end
+                pcall(function()
+                    if isfile(FAV_FILE) then
+                        local data = HttpService:JSONDecode(readfile(FAV_FILE))
+                        if type(data) == "table" then
+                            for k, v in pairs(data) do
+                                local i = tonumber(k)
+                                if i and i >= 1 and i <= FAV_SLOTS then
+                                    favs[i] = v
+                                end
+                            end
+                        end
+                    end
+                end)
+            end
+
+            local function saveFavs()
+                if type(writefile) ~= "function" then
+                    return
+                end
+                pcall(function()
+                    local data = {}
+                    for i = 1, FAV_SLOTS do
+                        if favs[i] ~= nil then
+                            data[tostring(i)] = favs[i]
+                        end
+                    end
+                    writefile(FAV_FILE, HttpService:JSONEncode(data))
+                end)
+            end
+
+            local function favIndexOf(id)
+                for i = 1, FAV_SLOTS do
+                    if favs[i] ~= nil and favs[i] == id then
+                        return i
+                    end
+                end
+                return nil
+            end
+
+            loadFavs()
+
+            ---------------------------------------------------------------- data
+            local function loadEmotes()
+                local owned, wheelCfg = {}, nil
+                pcall(function()
+                    local state = GetState:InvokeServer()
+                    if type(state) == "table" then
+                        if type(state.owned) == "table" then
+                            owned = state.owned
+                        end
+                        if type(state.wheel) == "table" then
+                            wheelCfg = state.wheel
+                        end
+                    end
+                end)
+
+                local available = {}
+                byId = {}
+                for _, e in ipairs(Config.Emotes or {}) do
+                    local free = (e.price or 0) <= 0 and not e.vipOnly and not e.personal
+                    if free or owned[e.id] == true then
+                        table.insert(available, e)
+                        byId[e.id] = e
+                    end
+                end
+
+                local list = {}
+                if wheelCfg and #wheelCfg > 0 then
+                    for _, id in ipairs(wheelCfg) do
+                        if byId[id] and #list < 100 then
+                            table.insert(list, byId[id])
+                        end
+                    end
+                end
+                if #list == 0 then
+                    list = available
+                end
+
+                emotes = list
+                builtAt = os.clock()
+                pages = math.max(1, math.ceil(#emotes / PER_PAGE))
+                page = math.clamp(page, 1, pages)
+            end
+
+            ---------------------------------------------------------------- preview
+            local function clearPreview()
+                previewToken += 1
+                if previewTrack then
+                    pcall(function() previewTrack:Stop(0) end)
+                    previewTrack = nil
+                end
+                if previewRig then
+                    previewRig:Destroy()
+                    previewRig = nil
+                end
+                if previewCam then
+                    previewCam:Destroy()
+                    previewCam = nil
+                end
+                previewId = nil
+                if viewport then
+                    viewport.Visible = false
+                    viewport.CurrentCamera = nil
+                end
+            end
+
+            local function setPreview(emote)
+                if not emote then
+                    clearPreview()
+                    return
+                end
+                if previewId == emote.id then
+                    return
+                end
+                clearPreview()
+                previewId = emote.id
+
+                local animId = emote.data and emote.data.animId
+                if not (Rig and worldModel and type(animId) == "string" and animId ~= "") then
+                    return
+                end
+
+                local token = previewToken
+                task.delay(0.06, function()
+                    if token ~= previewToken or not isOpen then
+                        return
+                    end
+                    local rig = Rig:Clone()
+                    rig.Parent = worldModel
+
+                    local cam = Instance.new("Camera")
+                    cam.Parent = worldModel
+                    local pivot = rig:GetPivot()
+                    local camPos = (pivot * CFrame.new(0, 0, -100)).Position
+                    cam.CFrame = CFrame.new(camPos, pivot.Position)
+                    cam.FieldOfView = 4
+                    viewport.CurrentCamera = cam
+
+                    previewRig, previewCam = rig, cam
+
+                    local hum = rig:FindFirstChildOfClass("Humanoid")
+                    local animator = hum and hum:FindFirstChildOfClass("Animator")
+                    if animator then
+                        local anim = Instance.new("Animation")
+                        anim.AnimationId = animId
+                        local ok, track = pcall(function()
+                            return animator:LoadAnimation(anim)
+                        end)
+                        if ok and track then
+                            track.Looped = true
+                            track:Play()
+                            previewTrack = track
+                            track.Stopped:Connect(function()
+                                if token ~= previewToken or not isOpen then
+                                    return
+                                end
+                                task.wait(0.4)
+                                if token == previewToken and isOpen then
+                                    pcall(function() track:Play() end)
+                                end
+                            end)
+                        end
+                    end
+                    viewport.Visible = true
+                end)
+            end
+
+            ---------------------------------------------------------------- hub / hover
+            local function resetHub()
+                local t = theme()
+                nameLabel.Text = #emotes == 0 and "No emotes" or "EMOTES"
+                nameLabel.Position = UDim2.fromScale(0.5, 0.45)
+                subLabel.Position = UDim2.fromScale(0.5, 0.6)
+                subLabel.Text = #emotes == 0 and "" or "hover an emote"
+                tween(hub, { BackgroundColor3 = t.panel })
+            end
+
+            local function showInHub(emote, sub)
+                local t = theme()
+                nameLabel.Text = tostring(emote.name or emote.id)
+                nameLabel.Position = UDim2.fromScale(0.5, 0.74)
+                subLabel.Position = UDim2.fromScale(0.5, 0.91)
+                subLabel.Text = sub
+                tween(hub, { BackgroundColor3 = t.accent:Lerp(t.panel, 0.82) })
+                setPreview(emote)
+            end
+
+            local function refreshFavUI()
+                local t = theme()
+                for i = 1, FAV_SLOTS do
+                    local b = favButtons[i]
+                    local emote = favs[i] ~= nil and byId[favs[i]] or nil
+                    b.emote = emote
+                    if emote then
+                        b.label.Text = tostring(emote.name or emote.id)
+                        b.label.TextColor3 = t.text
+                    else
+                        b.label.Text = "Empty"
+                        b.label.TextColor3 = t.muted
+                    end
+                end
+                for _, s in ipairs(slots) do
+                    s.star.Visible = favIndexOf(s.emote.id) ~= nil
+                end
+            end
+
+            local function setHover(i)
+                if hovered == i then
+                    return
+                end
+                local t = theme()
+
+                local old = slots[hovered]
+                if old then
+                    tween(old.frame, {
+                        Size = UDim2.fromScale(old.scale, old.scale),
+                        BackgroundColor3 = t.row,
+                    })
+                end
+
+                hovered = i
+                local new = slots[i]
+                if new then
+                    tween(new.frame, {
+                        Size = UDim2.fromScale(new.scale * 1.12, new.scale * 1.12),
+                        BackgroundColor3 = t.accent:Lerp(t.row, 0.45),
+                    })
+                    local isFav = favIndexOf(new.emote.id) ~= nil
+                    showInHub(new.emote, ("%d / %d   %s"):format(i, #slots, isFav and "★ favorite" or ""))
+                elseif favHover then
+                    showInHub(favHover, "★ favorite")
+                else
+                    resetHub()
+                    setPreview(nil)
+                end
+            end
+
+            local function clearSlots()
+                for _, s in ipairs(slots) do
+                    s.frame:Destroy()
+                end
+                slots = {}
+                hovered = nil
+            end
+
+            local function updateHint()
+                if usingPad() then
+                    hintLabel.Text = "RIGHT STICK pick    A play    B close    LB/RB pages"
+                else
+                    hintLabel.Text = "1–8 pick  ·  ←/→ or scroll: pages  ·  right-click: favorite"
+                end
+            end
+
+            local function flashHint(text)
+                hintToken += 1
+                local token = hintToken
+                hintLabel.Text = text
+                task.delay(2.2, function()
+                    if token == hintToken and hintLabel and hintLabel.Parent then
+                        updateHint()
+                    end
+                end)
+            end
+
+            local function updatePager()
+                pagerLabel.Text = ("%d / %d"):format(page, pages)
+                local multi = pages > 1
+                prevBtn.Visible = multi
+                nextBtn.Visible = multi
+                pagerLabel.Visible = multi
+                updateHint()
+            end
+
+            local function buildPage(animate)
+                clearSlots()
+                clearPreview()
+                local t = theme()
+
+                local first = (page - 1) * PER_PAGE + 1
+                local last = math.min(page * PER_PAGE, #emotes)
+                local n = math.max(last - first + 1, 0)
+                local cs = math.clamp(1.5 / math.max(n, 6), 0.12, 0.19)
+
+                for i = 1, n do
+                    local e = emotes[first + i - 1]
+                    local deg = 360 / n * (i - 1)
+                    local rad = math.rad(deg)
+                    local pos = UDim2.fromScale(0.5 + math.sin(rad) * 0.37, 0.5 - math.cos(rad) * 0.37)
+                    local startScale = animate and cs * 0.8 or cs
+
+                    local frame = make("Frame", {
+                        Name = tostring(e.id),
+                        AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = pos,
+                        Size = UDim2.fromScale(startScale, startScale),
+                        BackgroundColor3 = t.row,
+                        BorderSizePixel = 0,
+                        ZIndex = 3,
+                        Parent = root,
+                    })
+                    round(frame)
+
+                    make("TextLabel", {
+                        BackgroundTransparency = 1,
+                        AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.fromScale(0.5, 0.17),
+                        Size = UDim2.fromScale(0.3, 0.17),
+                        Font = Enum.Font.GothamBold,
+                        TextScaled = true,
+                        TextColor3 = t.muted,
+                        Text = tostring(i),
+                        ZIndex = 4,
+                        Parent = frame,
+                    })
+
+                    make("TextLabel", {
+                        BackgroundTransparency = 1,
+                        AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.fromScale(0.5, 0.52),
+                        Size = UDim2.fromScale(0.74, 0.36),
+                        Font = Enum.Font.GothamMedium,
+                        TextScaled = true,
+                        TextWrapped = true,
+                        TextColor3 = t.text,
+                        Text = tostring(e.name or e.id),
+                        ZIndex = 4,
+                        Parent = frame,
+                    }, {
+                        make("UITextSizeConstraint", { MaxTextSize = 14, MinTextSize = 7 }),
+                    })
+
+                    local star = make("TextLabel", {
+                        BackgroundTransparency = 1,
+                        AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.fromScale(0.5, 0.82),
+                        Size = UDim2.fromScale(0.3, 0.17),
+                        Font = Enum.Font.GothamBold,
+                        TextScaled = true,
+                        TextColor3 = t.accent,
+                        Text = "★",
+                        Visible = favIndexOf(e.id) ~= nil,
+                        ZIndex = 4,
+                        Parent = frame,
+                    })
+
+                    if animate then
+                        tween(frame, { Size = UDim2.fromScale(cs, cs) })
+                    end
+
+                    slots[i] = { frame = frame, star = star, scale = cs, emote = e, deg = deg }
+                end
+
+                resetHub()
+                updatePager()
+            end
+
+            ---------------------------------------------------------------- close / pages / pick
+            local function unbind()
+                pcall(function() ContextActionService:UnbindAction("AtropineWheelKeys") end)
+                pcall(function() ContextActionService:UnbindAction("AtropineWheelStick") end)
+            end
+
+            local function close(result)
+                if not isOpen then
+                    return
+                end
+                isOpen = false
+                unbind()
+                if renderConn then
+                    renderConn:Disconnect()
+                    renderConn = nil
+                end
+                if wheelConn then
+                    wheelConn:Disconnect()
+                    wheelConn = nil
+                end
+                clearPreview()
+                hovered = nil
+                favHover = nil
+                padVec = nil
+                LocalPlayer:SetAttribute("EmoteWheelOpen", nil)
+
+                if gui then
+                    tween(scaleObj, { Scale = 0.94 }, TI_CLOSE)
+                    task.delay(0.13, function()
+                        if not isOpen and gui then
+                            gui.Enabled = false
+                        end
+                    end)
+                end
+
+                local f = callback
+                callback = nil
+                if f then
+                    task.spawn(f, result)
+                end
+            end
+
+            local function toggleFavorite(emote)
+                local idx = favIndexOf(emote.id)
+                if idx then
+                    favs[idx] = nil
+                    flashHint("Removed from favorites")
+                else
+                    local free = nil
+                    for i = 1, FAV_SLOTS do
+                        if favs[i] == nil or byId[favs[i]] == nil then
+                            free = i
+                            break
+                        end
+                    end
+                    if not free then
+                        flashHint("Favorites full – right-click a favorite to remove it")
+                        return
+                    end
+                    favs[free] = emote.id
+                    flashHint("Added to favorites (slot " .. free .. ")")
+                end
+                saveFavs()
+                refreshFavUI()
+                -- refresh hub text for the hovered emote
+                local cur = slots[hovered]
+                if cur then
+                    local isFav = favIndexOf(cur.emote.id) ~= nil
+                    subLabel.Text = ("%d / %d   %s"):format(hovered, #slots, isFav and "★ favorite" or "")
+                end
+            end
+
+            local function sectorFromVector(dx, dy)
+                local n = #slots
+                if n == 0 then
+                    return nil
+                end
+                local ang = math.deg(math.atan2(dx, dy)) % 360
+                local step = 360 / n
+                return (math.floor((ang + step / 2) / step) % n) + 1
+            end
+
+            local function update()
+                if not (isOpen and root) then
+                    return
+                end
+                local idx = nil
+                if UserInputService:GetLastInputType() == Enum.UserInputType.Gamepad1 then
+                    if padVec then
+                        idx = sectorFromVector(padVec.X, padVec.Y)
+                    end
+                elseif not favHover then
+                    local m = UserInputService:GetMouseLocation()
+                    local size = root.AbsoluteSize
+                    local c = root.AbsolutePosition + size / 2
+                    local dx, dy = m.X - c.X, -(m.Y - c.Y)
+                    local dist = math.sqrt(dx * dx + dy * dy)
+                    if dist > size.X * 0.19 and dist < size.X * 0.52 then
+                        idx = sectorFromVector(dx, dy)
+                    end
+                end
+                setHover(idx)
+            end
+
+            local function changePage(d)
+                if not isOpen or pages < 2 then
+                    return
+                end
+                page = (page - 1 + d) % pages + 1
+                buildPage(true)
+                update()
+            end
+
+            local function onKeys(_, state, input)
+                if state ~= Enum.UserInputState.Begin then
+                    return Enum.ContextActionResult.Sink
+                end
+                local kc = input.KeyCode
+                if kc == Enum.KeyCode.Left or kc == Enum.KeyCode.ButtonL1 then
+                    changePage(-1)
+                elseif kc == Enum.KeyCode.Right or kc == Enum.KeyCode.ButtonR1 then
+                    changePage(1)
+                elseif kc == Enum.KeyCode.ButtonA then
+                    local s = slots[hovered]
+                    if s then
+                        close(s.emote.id)
+                    end
+                elseif kc == Enum.KeyCode.ButtonB then
+                    close(nil)
+                else
+                    local n = NUM_KEYS[kc]
+                    if n and slots[n] then
+                        close(slots[n].emote.id)
+                    end
+                end
+                return Enum.ContextActionResult.Sink
+            end
+
+            local function onStick(_, _, input)
+                local p = input.Position
+                if math.sqrt(p.X * p.X + p.Y * p.Y) < 0.35 then
+                    padVec = nil
+                else
+                    padVec = Vector2.new(p.X, p.Y)
+                end
+                return Enum.ContextActionResult.Sink
+            end
+
+            ---------------------------------------------------------------- build gui
+            local function pill(parent, text, width, order, danger)
+                local btn = make("TextButton", {
+                    AutoButtonColor = false,
+                    Size = UDim2.fromOffset(width, 26),
+                    BorderSizePixel = 0,
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 13,
+                    Text = text,
+                    LayoutOrder = order,
+                    ZIndex = 5,
+                })
+                round(btn)
+                reg(btn, "BackgroundColor3", "row")
+                if danger then
+                    btn.TextColor3 = DANGER
+                else
+                    reg(btn, "TextColor3", "text")
+                end
+                btn.MouseEnter:Connect(function()
+                    tween(btn, { BackgroundColor3 = theme().rowHover })
+                end)
+                btn.MouseLeave:Connect(function()
+                    tween(btn, { BackgroundColor3 = theme().row })
+                end)
+                btn.Parent = parent
+                return btn
+            end
+
+            local function resize()
+                local cam = workspace.CurrentCamera
+                local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+                local s = math.clamp(math.min(vp.X, vp.Y) * 0.66, 300, 560)
+                root.Size = UDim2.fromOffset(s, s)
+            end
+
+            local function buildFavPanel()
+                favPanel = make("Frame", {
+                    Name = "Favorites",
+                    AnchorPoint = Vector2.new(1, 0.5),
+                    Position = UDim2.new(0, -10, 0.5, 0),
+                    Size = UDim2.fromOffset(132, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    BackgroundTransparency = 0.25,
+                    BorderSizePixel = 0,
+                    Active = true,
+                    ZIndex = 4,
+                    Parent = root,
+                }, {
+                    make("UIListLayout", {
+                        SortOrder = Enum.SortOrder.LayoutOrder,
+                        Padding = UDim.new(0, 5),
+                    }),
+                    make("UIPadding", {
+                        PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+                        PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8),
+                    }),
+                })
+                round(favPanel, UDim.new(0, 12))
+                reg(favPanel, "BackgroundColor3", "panel")
+
+                favTitle = make("TextLabel", {
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, 0, 0, 16),
+                    Font = Enum.Font.GothamBold,
+                    TextSize = 12,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    Text = "★  Favorite emotes",
+                    LayoutOrder = 0,
+                    ZIndex = 5,
+                    Parent = favPanel,
+                })
+                reg(favTitle, "TextColor3", "accent")
+
+                for i = 1, FAV_SLOTS do
+                    local b = make("TextButton", {
+                        AutoButtonColor = false,
+                        Size = UDim2.new(1, 0, 0, 32),
+                        BorderSizePixel = 0,
+                        Text = "",
+                        LayoutOrder = i,
+                        ZIndex = 5,
+                        Parent = favPanel,
+                    })
+                    round(b, UDim.new(0, 8))
+                    reg(b, "BackgroundColor3", "row")
+
+                    local num = make("TextLabel", {
+                        BackgroundTransparency = 1,
+                        Position = UDim2.fromOffset(8, 0),
+                        Size = UDim2.new(0, 12, 1, 0),
+                        Font = Enum.Font.GothamBold,
+                        TextSize = 11,
+                        Text = tostring(i),
+                        ZIndex = 6,
+                        Parent = b,
+                    })
+                    reg(num, "TextColor3", "muted")
+
+                    local label = make("TextLabel", {
+                        BackgroundTransparency = 1,
+                        Position = UDim2.fromOffset(24, 0),
+                        Size = UDim2.new(1, -30, 1, 0),
+                        Font = Enum.Font.GothamMedium,
+                        TextSize = 12,
+                        TextWrapped = true,
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        Text = "Empty",
+                        ZIndex = 6,
+                        Parent = b,
+                    })
+
+                    local entry = { button = b, label = label, emote = nil }
+                    favButtons[i] = entry
+
+                    b.MouseEnter:Connect(function()
+                        tween(b, { BackgroundColor3 = theme().rowHover })
+                        if entry.emote then
+                            favHover = entry.emote
+                            setHover(nil)
+                            showInHub(entry.emote, "★ favorite " .. i)
+                        end
+                    end)
+                    b.MouseLeave:Connect(function()
+                        tween(b, { BackgroundColor3 = theme().row })
+                        if favHover == entry.emote then
+                            favHover = nil
+                            if not slots[hovered] then
+                                resetHub()
+                                setPreview(nil)
+                            end
+                        end
+                    end)
+                    b.Activated:Connect(function()
+                        if entry.emote then
+                            close(entry.emote.id)
+                        end
+                    end)
+                    b.MouseButton2Click:Connect(function()
+                        if favs[i] ~= nil then
+                            favs[i] = nil
+                            saveFavs()
+                            if favHover == entry.emote then
+                                favHover = nil
+                                resetHub()
+                                setPreview(nil)
+                            end
+                            refreshFavUI()
+                            flashHint("Slot " .. i .. " cleared")
+                        end
+                    end)
+                end
+
+                local note = make("TextLabel", {
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, 0, 0, 24),
+                    Font = Enum.Font.Gotham,
+                    TextSize = 10,
+                    TextWrapped = true,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextYAlignment = Enum.TextYAlignment.Top,
+                    Text = "Right-click an emote on the wheel to add it. Right-click a slot to clear.",
+                    LayoutOrder = 10,
+                    ZIndex = 5,
+                    Parent = favPanel,
+                })
+                reg(note, "TextColor3", "muted")
+            end
+
+            local function ensureGui()
+                if gui and gui.Parent then
+                    return
+                end
+                themed = {}
+                favButtons = {}
+
+                gui = make("ScreenGui", {
+                    Name = "AtropineEmoteWheel",
+                    ResetOnSpawn = false,
+                    IgnoreGuiInset = true,
+                    DisplayOrder = 50,
+                    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+                    Enabled = false,
+                    Parent = PlayerGui,
+                })
+
+                -- invisible click catcher (no screen dimming)
+                backdrop = make("TextButton", {
+                    Name = "ClickCatcher",
+                    Text = "",
+                    AutoButtonColor = false,
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    ZIndex = 1,
+                    Parent = gui,
+                })
+                backdrop.Activated:Connect(function()
+                    local s = slots[hovered]
+                    if s then
+                        close(s.emote.id)
+                    else
+                        close(nil)
+                    end
+                end)
+                backdrop.MouseButton2Click:Connect(function()
+                    local s = slots[hovered]
+                    if s then
+                        toggleFavorite(s.emote)
+                    end
+                end)
+
+                root = make("Frame", {
+                    Name = "Root",
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.new(0.5, 0, 0.5, -18),
+                    Size = UDim2.fromOffset(440, 440),
+                    BackgroundTransparency = 1,
+                    ZIndex = 2,
+                    Parent = gui,
+                })
+                scaleObj = make("UIScale", { Parent = root })
+
+                disc = make("Frame", {
+                    Name = "Disc",
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.fromScale(0.74, 0.74),
+                    BackgroundTransparency = 0.35,
+                    BorderSizePixel = 0,
+                    ZIndex = 1,
+                    Parent = root,
+                })
+                round(disc)
+                reg(disc, "BackgroundColor3", "panel")
+
+                hub = make("Frame", {
+                    Name = "Hub",
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.fromScale(0.34, 0.34),
+                    BackgroundTransparency = 0.03,
+                    BorderSizePixel = 0,
+                    ZIndex = 2,
+                    Parent = root,
+                })
+                round(hub)
+                reg(hub, "BackgroundColor3", "panel")
+
+                viewport = make("ViewportFrame", {
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundTransparency = 1,
+                    Ambient = Color3.fromRGB(190, 190, 200),
+                    LightColor = Color3.fromRGB(255, 255, 255),
+                    Visible = false,
+                    ZIndex = 3,
+                    Parent = hub,
+                })
+                round(viewport)
+                worldModel = make("WorldModel", { Parent = viewport })
+
+                nameLabel = make("TextLabel", {
+                    BackgroundTransparency = 1,
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.45),
+                    Size = UDim2.fromScale(0.82, 0.2),
+                    Font = Enum.Font.GothamBold,
+                    TextScaled = true,
+                    TextStrokeColor3 = Color3.new(0, 0, 0),
+                    TextStrokeTransparency = 0.6,
+                    Text = "EMOTES",
+                    ZIndex = 6,
+                    Parent = hub,
+                }, {
+                    make("UITextSizeConstraint", { MaxTextSize = 20, MinTextSize = 9 }),
+                })
+                reg(nameLabel, "TextColor3", "text")
+
+                subLabel = make("TextLabel", {
+                    BackgroundTransparency = 1,
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.6),
+                    Size = UDim2.fromScale(0.7, 0.1),
+                    Font = Enum.Font.Gotham,
+                    TextScaled = true,
+                    TextStrokeColor3 = Color3.new(0, 0, 0),
+                    TextStrokeTransparency = 0.7,
+                    Text = "",
+                    ZIndex = 6,
+                    Parent = hub,
+                }, {
+                    make("UITextSizeConstraint", { MaxTextSize = 12, MinTextSize = 7 }),
+                })
+                reg(subLabel, "TextColor3", "muted")
+
+                buildFavPanel()
+
+                -- bottom bar: pages + stop
+                local bar = make("Frame", {
+                    Name = "Bar",
+                    AnchorPoint = Vector2.new(0.5, 0),
+                    Position = UDim2.new(0.5, 0, 1, 2),
+                    Size = UDim2.fromOffset(220, 26),
+                    BackgroundTransparency = 1,
+                    Active = true,
+                    ZIndex = 4,
+                    Parent = root,
+                }, {
+                    make("UIListLayout", {
+                        FillDirection = Enum.FillDirection.Horizontal,
+                        HorizontalAlignment = Enum.HorizontalAlignment.Center,
+                        VerticalAlignment = Enum.VerticalAlignment.Center,
+                        SortOrder = Enum.SortOrder.LayoutOrder,
+                        Padding = UDim.new(0, 6),
+                    }),
+                })
+
+                prevBtn = pill(bar, "‹", 28, 1)
+                pagerLabel = make("TextLabel", {
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(46, 26),
+                    Font = Enum.Font.GothamMedium,
+                    TextSize = 12,
+                    Text = "1 / 1",
+                    LayoutOrder = 2,
+                    ZIndex = 5,
+                    Parent = bar,
+                })
+                reg(pagerLabel, "TextColor3", "muted")
+                nextBtn = pill(bar, "›", 28, 3)
+                local stopBtn = pill(bar, "STOP", 56, 4, true)
+
+                prevBtn.Activated:Connect(function() changePage(-1) end)
+                nextBtn.Activated:Connect(function() changePage(1) end)
+                stopBtn.Activated:Connect(function() close("") end)
+
+                hintLabel = make("TextLabel", {
+                    BackgroundTransparency = 1,
+                    AnchorPoint = Vector2.new(0.5, 0),
+                    Position = UDim2.new(0.5, 0, 1, 32),
+                    Size = UDim2.fromOffset(520, 16),
+                    Font = Enum.Font.Gotham,
+                    TextSize = 12,
+                    Text = "",
+                    ZIndex = 4,
+                    Parent = root,
+                })
+                reg(hintLabel, "TextColor3", "muted")
+            end
+
+            ---------------------------------------------------------------- API
+            function self.IsOpen()
+                return isOpen
+            end
+
+            function self.Show(cb)
+                if isOpen or busy then
+                    return
+                end
+                busy = true
+                local ok, err = pcall(function()
+                    ensureGui()
+                    if os.clock() - builtAt > 30 then
+                        loadEmotes()
+                    end
+                end)
+                busy = false
+                if not ok then
+                    warn("[EmoteWheelUI] " .. tostring(err))
+                    return
+                end
+                if isOpen then
+                    return
+                end
+
+                callback = cb
+                isOpen = true
+                padVec = nil
+                hovered = nil
+                favHover = nil
+                LocalPlayer:SetAttribute("EmoteWheelOpen", true)
+
+                applyTheme()
+                resize()
+                buildPage(false)
+                refreshFavUI()
+
+                scaleObj.Scale = 0.9
+                gui.Enabled = true
+                tween(scaleObj, { Scale = 1 }, TI_OPEN)
+
+                local keyList = {
+                    Enum.KeyCode.Left, Enum.KeyCode.Right,
+                    Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonB, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1,
+                }
+                for kc in pairs(NUM_KEYS) do
+                    table.insert(keyList, kc)
+                end
+                pcall(function()
+                    ContextActionService:BindActionAtPriority(
+                        "AtropineWheelKeys", onKeys, false,
+                        Enum.ContextActionPriority.High.Value, table.unpack(keyList)
+                    )
+                    ContextActionService:BindActionAtPriority(
+                        "AtropineWheelStick", onStick, false,
+                        Enum.ContextActionPriority.High.Value, Enum.KeyCode.Thumbstick2
+                    )
+                end)
+
+                wheelConn = UserInputService.InputChanged:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseWheel then
+                        changePage(input.Position.Z > 0 and -1 or 1)
+                    end
+                end)
+                renderConn = RunService.RenderStepped:Connect(update)
+            end
+
+            function self.Hide()
+                close(nil)
+            end
+
+            function self.Destroy()
+                close(nil)
+                if gui then
+                    gui:Destroy()
+                    gui = nil
+                end
+            end
+
+            return self
+        end
+
+        return M
+
+    end)()
     local function loadWheel()
         if wheel then
             return wheel
+        end
+        if not uiState.emoteWheelClassic then
+            local okNew, custom = pcall(function()
+                return EmoteWheelUI.new({ colors = function() return COLORS end })
+            end)
+            if okNew and custom then
+                wheel = custom
+                return wheel
+            end
+            warn("[Atropine] custom emote wheel failed, using game wheel: " .. tostring(custom))
         end
         local folder = ReplicatedStorage:FindFirstChild("EmoteWheel")
         local module = folder and folder:FindFirstChild("Wheel")
@@ -15193,134 +17779,6 @@ do
     uiState.emoteWheelSet(uiState.emoteWheel == true)
 end
 
--- Hide All Players: chowa postacie innych graczy (lokalnie), z wyjatkiem tych z Danger highlight
-do
-    local entries = {}      -- [character] = { parts = {}, conn = RBXScriptConnection, owner = Player, hidden = bool }
-    local stepConn = nil
-    local function ownerOf(inst)
-        local cur = inst
-        while cur and cur ~= workspace do
-            local plr = Players:GetPlayerFromCharacter(cur)
-            if plr then
-                return cur, plr
-            end
-            cur = cur.Parent
-        end
-        return nil, nil
-    end
-    local function buildEntry(character, owner)
-        local entry = { parts = {}, owner = owner, hidden = false }
-        for _, d in ipairs(character:GetDescendants()) do
-            if d:IsA("BasePart") then
-                entry.parts[d] = true
-            end
-        end
-        entry.conn = character.DescendantAdded:Connect(function(d)
-            if d:IsA("BasePart") then
-                entry.parts[d] = true
-            end
-        end)
-        entries[character] = entry
-        return entry
-    end
-    local function restoreEntry(character, entry, keepName)
-        if entry.hidden then
-            for part in pairs(entry.parts) do
-                if part.Parent then
-                    part.LocalTransparencyModifier = 0
-                end
-            end
-            if not keepName then
-                pcall(uiState.setDefaultNameHidden, entry.owner, false)
-            end
-            entry.hidden = false
-        end
-    end
-    local function dropEntry(character, entry)
-        restoreEntry(character, entry)
-        if entry.conn then
-            entry.conn:Disconnect()
-        end
-        entries[character] = nil
-    end
-    local function step()
-        -- postacie z Danger highlight (kazdy highlight poza "All" i forcefield)
-        local danger = {}
-        for adornee, highlight in pairs(roleHighlights) do
-            if highlight.OutlineColor ~= ALL_COLOR
-                and highlight.OutlineColor ~= FORCEFIELD_COLOR
-            then
-                local character = ownerOf(adornee)
-                if character then
-                    danger[character] = true
-                end
-            end
-        end
-        for _, other in ipairs(Players:GetPlayers()) do
-            if other ~= player then
-                local character = other.Character
-                if character and character.Parent then
-                    local entry = entries[character] or buildEntry(character, other)
-                    if danger[character] then
-                        -- Danger highlight: pokaz (nazwe zostawia w spokoju kod highlightow)
-                        restoreEntry(character, entry, nameGuis[other] ~= nil)
-                    else
-                        entry.hidden = true
-                        for part in pairs(entry.parts) do
-                            if part.Parent then
-                                if part.LocalTransparencyModifier ~= 1 then
-                                    part.LocalTransparencyModifier = 1
-                                end
-                            else
-                                entry.parts[part] = nil
-                            end
-                        end
-                        pcall(uiState.setDefaultNameHidden, other, true)
-                    end
-                end
-            end
-        end
-        for character, entry in pairs(entries) do
-            if not character.Parent or not entry.owner.Parent then
-                dropEntry(character, entry)
-            end
-        end
-    end
-    function uiState.hideAllPlayersSet(state)
-        state = state and true or false
-        uiState.hideAllPlayers = state
-        if state then
-            if not stepConn then
-                stepConn = RunService.RenderStepped:Connect(step)
-            end
-        else
-            if stepConn then
-                stepConn:Disconnect()
-                stepConn = nil
-            end
-            for character, entry in pairs(entries) do
-                dropEntry(character, entry)
-            end
-        end
-        if uiState.hideAllPlayersUpdate then
-            local ok = pcall(uiState.hideAllPlayersUpdate, state)
-            if not ok then
-                pcall(uiState.hideAllPlayersUpdate, state, true)
-            end
-        end
-        return state
-    end
-    function uiState.hideAllPlayersUnload()
-        uiState.hideAllPlayersSet(false)
-    end
-    uiState.hideAllPlayersButton.Activated:Connect(function()
-        local on = uiState.hideAllPlayersSet(not uiState.hideAllPlayers)
-        saveBlacklist()
-        notifyToggle("Hide All Players on", "Hide All Players off", on)
-    end)
-    uiState.hideAllPlayersSet(uiState.hideAllPlayers == true)
-end
-
 
 -- Yard: danger highlight taggera (Workspace.YardTaggerGlow.Adornee) + blokada Auto Simon gdy ja jestem taggerem
 do
@@ -15343,7 +17801,7 @@ do
     -- wszystkie Workspace.YardTaggerGlow (moze byc kilka) -> { [character] = true }
     function uiState.yardTaggers()
         local result = {}
-        local ok = pcall(function()
+        pcall(function()
             for _, child in ipairs(workspace:GetChildren()) do
                 if child.Name:lower():find("^yardtaggerglow") then
                     local adornee = child.Adornee
@@ -15356,8 +17814,10 @@ do
         end)
         return result
     end
+    local startYardLoop -- zdefiniowane nizej (potrzebuje onYardEnd)
     local function onCatch()
         uiState.yardActive = true
+        startYardLoop()
         task.delay(0.2, function()
             if not uiState.yardActive then
                 return
@@ -15383,6 +17843,57 @@ do
             refreshRoleHighlights()
         end
     end
+    -- Sprawdzane przy kazdej komendzie Simona: blokada trwa tylko, gdy YardTaggerGlow
+    -- faktycznie wskazuje na moja postac (niezaleznie od tego, czy yard sie "skonczyl").
+    function uiState.yardBlockCheck()
+        if not uiState.yardSimonBlock then
+            return false
+        end
+        local taggers = uiState.yardTaggers()
+        if player.Character and taggers[player.Character] then
+            return true
+        end
+        onYardEnd()
+        return false
+    end
+    -- Petla yarda: startuje razem z eventem YardFX "catch" i konczy sie, gdy moj
+    -- YardTaggerGlow zniknie (blokada zdejmowana). Poza yardem nic sie nie kreci.
+    local loopRunning = false
+    startYardLoop = function()
+        if loopRunning then
+            return
+        end
+        loopRunning = true
+        task.spawn(function()
+            local startedAt = os.clock()
+            local mySeen = false
+            local missingSince = nil
+            while loopRunning and gui.Parent do
+                task.wait(0.25)
+                local taggers = uiState.yardTaggers()
+                local mine = player.Character and taggers[player.Character]
+                if mine then
+                    mySeen = true
+                    missingSince = nil
+                elseif mySeen then
+                    -- glow byl na mnie i zniknal -> koniec yarda
+                    missingSince = missingSince or os.clock()
+                    if os.clock() - missingSince >= 0.3 then
+                        onYardEnd()
+                        break
+                    end
+                elseif os.clock() - startedAt >= 1.5 then
+                    -- nie jestem taggerem -> petla niepotrzebna
+                    break
+                end
+                -- yard zakonczony z zewnatrz (tekst Wardena) -> petla tez konczy prace
+                if mySeen and not uiState.yardSimonBlock and os.clock() - startedAt > 0.5 then
+                    break
+                end
+            end
+            loopRunning = false
+        end)
+    end
     task.spawn(function()
         local ok, fx = pcall(function()
             return game:GetService("ReplicatedStorage")
@@ -15407,10 +17918,13 @@ do
         end)
         if ok and remote then
             table.insert(conns, remote.OnClientEvent:Connect(function(arg1, arg2, arg3)
-                if arg2 == false or type(arg3) ~= "string" then
+                -- tekst komunikatu: argument 3, a gdy go nie ma - argument 1
+                local raw = type(arg3) == "string" and arg3
+                    or (type(arg1) == "string" and arg1 or nil)
+                if arg2 == false or not raw then
                     return
                 end
-                local text = arg3:lower():match("^%s*(.-)%s*$")
+                local text = raw:lower():match("^%s*(.-)%s*$")
                 if text == YARD_END_TEXT then
                     onYardEnd()
                 elseif text == YARD_AVOID_TEXT then
@@ -15425,12 +17939,49 @@ do
         end
     end)
     function uiState.yardUnload()
+        loopRunning = false
         for _, c in ipairs(conns) do
             c:Disconnect()
         end
         conns = {}
         uiState.yardActive = false
         uiState.yardSimonBlock = false
+    end
+end
+
+-- Maze: komunikat "this concludes the maze." wylacza Maze ESP
+do
+    local MAZE_END_TEXT = "this concludes the maze"
+    local mazeConn = nil
+    task.spawn(function()
+        local ok, remote = pcall(function()
+            return game:GetService("ReplicatedStorage")
+                :WaitForChild("Remotes", 10)
+                :WaitForChild("Simon", 10)
+                :WaitForChild("WardenAnnounce", 10)
+        end)
+        if ok and remote then
+            mazeConn = remote.OnClientEvent:Connect(function(arg1, arg2, arg3)
+                local raw = type(arg3) == "string" and arg3
+                    or (type(arg1) == "string" and arg1 or nil)
+                if arg2 == false or not raw then
+                    return
+                end
+                local text = raw:lower():match("^%s*(.-)%s*$")
+                if text:find(MAZE_END_TEXT, 1, true) and uiState.mazeMapOn
+                    and uiState.mazeMapSet
+                then
+                    uiState.mazeMapSet(false)
+                    pcall(notify, "Maze ended: Maze ESP off", Color3.fromRGB(255, 190, 60))
+                end
+            end)
+        end
+    end)
+    function uiState.mazeEndUnload()
+        if mazeConn then
+            mazeConn:Disconnect()
+            mazeConn = nil
+        end
     end
 end
 
@@ -15562,43 +18113,11 @@ do
         end
     end)
 
-    -- Seeker refresh: ONLY when the announcement is "the seeker has been released."
-    local seekerConn = nil
-    local SEEKER_RELEASED_TEXT = "the seeker has been released."
-    task.spawn(function()
-        local ok, remote = pcall(function()
-            return game:GetService("ReplicatedStorage")
-                :WaitForChild("Remotes", 10)
-                :WaitForChild("Simon", 10)
-                :WaitForChild("WardenAnnounce", 10)
-        end)
-        if ok and remote then
-            seekerConn = remote.OnClientEvent:Connect(function(arg1, arg2, arg3)
-                if arg2 == false or type(arg3) ~= "string" then
-                    return
-                end
-                if arg3:lower():match("^%s*(.-)%s*$") ~= SEEKER_RELEASED_TEXT then
-                    return
-                end
-                -- short delay: the seeker highlight's Adornee must be set first
-                task.delay(0.3, function()
-                    if gui.Parent and refreshRoleHighlights then
-                        refreshRoleHighlights()
-                    end
-                end)
-            end)
-        end
-    end)
-
     function uiState.wardenTextUnload()
         disconnect()
         if fakeConn then
             fakeConn:Disconnect()
             fakeConn = nil
-        end
-        if seekerConn then
-            seekerConn:Disconnect()
-            seekerConn = nil
         end
         label:Destroy()
     end
@@ -15675,7 +18194,7 @@ do
             label.AutomaticSize = Enum.AutomaticSize.XY
             label.Size = UDim2.fromOffset(0, 0)
             label.FontFace = FontKit.SemiBold
-            label.TextSize = 14
+            label.TextSize = 13
             label.TextColor3 = PUSH_COLOR
             label.TextStrokeColor3 = Color3.new(0, 0, 0)
             label.TextStrokeTransparency = 0.3
@@ -15844,65 +18363,6 @@ player.CharacterAdded:Connect(function()
 end)
 
 -- ============================================================
--- Klik poza oknem ustawien (Highlight / Aim / Simon / Leaderboard)
--- zamyka to okno. Klik w okno, jego zebatke, paleta kolorow albo
--- RGB picker NIE zamyka.
--- ============================================================
-;(function()
-    local GuiService = game:GetService("GuiService")
-    local PANELS = {
-        { win = "HighlightSettingsWindow", gear = "HighlightSettingsButton", close = "closeHlWindow" },
-        { win = "AimSettingsWindow", gear = "AimSettingsButton", close = "closeAimWindow" },
-        { win = "SimonSettingsWindow", gear = "SimonSettingsButton", close = "closeSimonWindow" },
-        { win = "LeaderboardSettingsWindow", gear = "LeaderboardSettingsButton", close = "closeLbWindow" },
-    }
-    local function inside(obj, pos)
-        if not obj or not obj.Visible then
-            return false
-        end
-        local p, sz = obj.AbsolutePosition, obj.AbsoluteSize
-        return pos.X >= p.X and pos.X <= p.X + sz.X and pos.Y >= p.Y and pos.Y <= p.Y + sz.Y
-    end
-    local conn = UserInputService.InputBegan:Connect(function(input)
-        local t = input.UserInputType
-        local pos
-        if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.MouseButton2 then
-            pos = UserInputService:GetMouseLocation()
-        elseif t == Enum.UserInputType.Touch then
-            pos = Vector2.new(input.Position.X, input.Position.Y) + GuiService:GetGuiInset()
-        else
-            return
-        end
-        if not gui.Parent then
-            return
-        end
-        -- paleta kolorow i RGB picker traktujemy jako czesc okna ustawien
-        if inside(gui:FindFirstChild("ColorPalette"), pos)
-            or inside(gui:FindFirstChild("RgbPicker"), pos)
-        then
-            return
-        end
-        for _, def in ipairs(PANELS) do
-            local win = gui:FindFirstChild(def.win)
-            local closeFn = uiState[def.close]
-            if win and win.Visible and closeFn then
-                local gear = frame:FindFirstChild(def.gear, true)
-                if not (inside(win, pos) or inside(gear, pos)) then
-                    closeFn()
-                end
-            end
-        end
-    end)
-    local origUnload = uiState.statsUnload
-    uiState.statsUnload = function(...)
-        conn:Disconnect()
-        if origUnload then
-            return origUnload(...)
-        end
-    end
-end)()
-
--- ============================================================
 -- AUTO 1v1: PlayerGui.LivesHUD.StatusRow.<Frame @ 123,43>.TextLabel
 -- gdy Text zmieni sie na "2" -> uiState.run1v1()
 -- ============================================================
@@ -16005,7 +18465,7 @@ end)()
 -- Kilka bomb naraz: najblizszy koniec = duzy licznik, reszta pod spodem.
 -- ============================================================
 ;(function()
-    local UPDATE_INTERVAL = 1 -- seconds between refreshes (scan + display)
+    local SCAN_INTERVAL = 0.25
     local DANGER_TIME = 10 -- ponizej tylu sekund tekst robi sie czerwony
     local MAX_EXTRA_ROWS = 6
     local WHITE = Color3.fromRGB(255, 255, 255)
@@ -16023,6 +18483,7 @@ end)()
     colorRow.BorderSizePixel = 0
     colorRow.ZIndex = 3
     colorRow.Parent = uiState.visualsGroups.game
+    uiState.bindDependent(bombInfoButton, { colorRow })
     addCorner(colorRow, 6)
     addHover(colorRow)
     local colorLabel = Instance.new("TextLabel")
@@ -16030,7 +18491,7 @@ end)()
     colorLabel.Position = UDim2.fromOffset(10, 0)
     colorLabel.BackgroundTransparency = 1
     colorLabel.FontFace = FontKit.Medium
-    colorLabel.TextSize = 15
+    colorLabel.TextSize = 14
     colorLabel.TextColor3 = COLORS.text
     colorLabel.TextXAlignment = Enum.TextXAlignment.Left
     colorLabel.Text = "Bomb Timer color"
@@ -16052,8 +18513,7 @@ end)()
     colorStroke.Color = COLORS.border
     colorStroke.Thickness = 1
     colorStroke.Parent = colorSwatch
-    uiState.attachTooltip(colorRow, "Color of the owner name shown by the Bomb Timer.")
-    uiState.bombTimerSwatch = colorSwatch
+        uiState.bombTimerSwatch = colorSwatch
     local timerSlot = {
         name = "Bomb Timer color",
         get = function() return uiState.bombTimerColor end,
@@ -16091,15 +18551,12 @@ end)()
         refreshColorRow()
         saveBlacklist()
         notifyToggle("Bomb Timer on", "Bomb Timer off", uiState.bombTimerEnabled)
-        if uiState.bombTimerRefresh then
-            uiState.bombTimerRefresh()
-        end
     end)
 
     local holder = Instance.new("Frame")
     holder.Name = "BombTimer"
     holder.AnchorPoint = Vector2.new(1, 0.5)
-    holder.Position = UDim2.new(1, -150, 0.5, 0)
+    holder.Position = UDim2.new(1, -24, 0.5, 0)
     holder.Size = UDim2.fromOffset(320, 0)
     holder.AutomaticSize = Enum.AutomaticSize.Y
     holder.BackgroundTransparency = 1
@@ -16139,7 +18596,7 @@ end)()
     infoLabel.Size = UDim2.new(1, 0, 0, 22)
     infoLabel.BackgroundTransparency = 1
     infoLabel.FontFace = FontKit.SemiBold
-    infoLabel.TextSize = 17
+    infoLabel.TextSize = 16
     infoLabel.TextXAlignment = Enum.TextXAlignment.Right
     infoLabel.TextStrokeTransparency = 0.5
     infoLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
@@ -16168,6 +18625,7 @@ end)()
     end
 
     local bombs = {} -- { tool = Tool, owner = Player }
+    local lastScan = 0
 
     local function scanBombs()
         local found = {}
@@ -16226,13 +18684,16 @@ end)()
         return p == player and "YOU" or p.DisplayName
     end
 
-    local alive = true
-    local function refresh()
+    local conn = RunService.Heartbeat:Connect(function()
         if not uiState.bombTimerEnabled then
             holder.Visible = false
             return
         end
-        scanBombs()
+        local now = os.clock()
+        if now - lastScan >= SCAN_INTERVAL then
+            lastScan = now
+            scanBombs()
+        end
 
         -- jedna pozycja na gracza (najblizszy koniec), posortowane rosnaco
         local perOwner = {}
@@ -16281,18 +18742,11 @@ end)()
                 row.Visible = false
             end
         end
-    end
-    uiState.bombTimerRefresh = refresh
-    task.spawn(function()
-        while alive do
-            refresh()
-            task.wait(UPDATE_INTERVAL)
-        end
     end)
 
     local origUnload = uiState.statsUnload
     uiState.statsUnload = function(...)
-        alive = false
+        conn:Disconnect()
         holder:Destroy()
         if origUnload then
             return origUnload(...)
@@ -16302,230 +18756,54 @@ end)()
 
 
 --------------------------------------------------
--- RECORDER (zakladka "Recorder": nagrywanie + lista nagran + replay)
+-- CONFIG MANAGER (Settings tab: save / load / delete / export / import / load on startup)
 --------------------------------------------------
--- Nagrywa: pozycje postaci, kamere, klawisze, myszke (klikniecia, kolko,
--- pozycje kursora) i animacje postaci. Po Stop nagranie zapisuje sie do
--- pliku (folder DUELS_Records, jeden plik .json na nagranie) i trafia na
--- liste. Z listy: Play (replay przez VirtualInputManager), zmiana nazwy
--- (edycja pola z nazwa) i Del (kasowanie, potwierdzenie drugim klikiem).
--- Sterowanie tylko przyciskami w zakladce (bez keybindow).
--- Cala sekcja w osobnej funkcji = wlasny limit 200 lokalnych
--- (main chunk jest tuz przy limicie). ";" chroni przed sklejeniem z linia wyzej.
+-- A config is the same data the script already persists (colors, UI, keybinds,
+-- blacklist) plus a snapshot of the feature toggles. Files: SJN7_Configs/<name>.cfg
+-- Export string: "SJN7CFG1:" .. base64(name .. "\n" .. config text)
 ;(function()
-    local SNAP_CHARACTER = true -- korekta pozycji/predkosci postaci co klatke (1:1)
-    local INPUT_LEAD = 0        -- sekundy; gdy inputy dzialaja za pozno, sprobuj 0.016
-    local MAX_START_DISTANCE = 60 -- studsy; dalej niz to Play nic nie robi
-    local START_RADIUS = 1        -- studsy; postac musi dojsc na tyle blisko startu, zanim ruszy replay
-    local APPROACH_TIMEOUT = 12   -- sekundy na dojscie do startu
-    -- nagrywane i odtwarzane sa tylko te klawisze (bez kamery, myszy i klikniec)
-    local REC_KEYS = {
-        [Enum.KeyCode.W] = true, [Enum.KeyCode.A] = true, [Enum.KeyCode.S] = true,
-        [Enum.KeyCode.D] = true, [Enum.KeyCode.Space] = true,
-    }
-    local AUTO_RADIUS = 5         -- studsy; w tym promieniu od startu "Auto" odpala replay
-    local AUTO_REARM = 10         -- studsy; trzeba odejsc dalej niz to, zeby Auto zadzialalo ponownie
+    local FOLDER = "SJN7_Configs"
+    local AUTOLOAD_FILE = FOLDER .. "/_autoload.txt"
+    local CFG_PREFIX = "SJN7CFG1:"
 
-    local FOLDER = "DUELS_Records"
-    local REC_NAME = "DUELS_RecCapture"
-    local REPLAY_NAME = "DUELS_RecReplay"
+    local group = uiState.createGroup("Config Manager", -1, true)
 
-    local HttpService = game:GetService("HttpService")
-
-    local page = uiState.recPage
-
-    local recEnabled = uiState.recEnabled == true -- master toggle: caly tab zablokowany, dopoki wylaczony
-    local autoConn, setEnabled -- petla Auto + funkcja wlaczania (forward)
-
-    local frames, events = {}, {} -- biezace nagrywanie
-    local recording, replaying = false, false
-    local connections = {}
-    local uiAlive = true
-
-    local function getHRP()
-        local char = player.Character
-        return char and char:FindFirstChild("HumanoidRootPart")
-    end
-
-    local function getAnimator()
-        local char = player.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        return hum and hum:FindFirstChildOfClass("Animator")
-    end
-
-    --------------------------------------------------
-    -- ZAPIS / ODCZYT (serializacja do JSON)
-    --------------------------------------------------
-    local function r5(x)
-        if x ~= x or x == math.huge or x == -math.huge then
-            return 0
-        end
-        return math.floor(x * 100000 + 0.5) / 100000
-    end
-
-    local function cfList(cf)
-        local list = { cf:GetComponents() }
-        for i = 1, #list do
-            list[i] = r5(list[i])
-        end
-        return list
-    end
-
-    -- sama rotacja (9 liczb, bez pozycji)
-    local function rotList(cf)
-        local list = { select(4, cf:GetComponents()) }
-        for i = 1, #list do
-            list[i] = r5(list[i])
-        end
-        return list
-    end
-
-    local function v3List(v)
-        return { r5(v.X), r5(v.Y), r5(v.Z) }
-    end
-
-    -- Format klatki: {t, {}, {}, 0, chr12, vel3, {}, anims}  (sloty kamery i myszy puste, zostawione dla zgodnosci)
-    -- anims: {indeks_w_defs, timePosition, weight, speed}
-    -- Format eventu: {t,"k",down,keyName,mx,my} / {t,"m",down,button,mx,my} / {t,"w",forward,mx,my}
-    local function encodeRecord(rec, name)
-        local animIndex, animDefs = {}, {}
-        local outFrames = {}
-
-        for i, f in ipairs(rec.frames) do
-            local an = {}
-            for j, a in ipairs(f.anims) do
-                local idx = animIndex[a.id]
-                if not idx then
-                    animDefs[#animDefs + 1] = { a.id, a.name, a.loop and 1 or 0, a.pr.Name }
-                    idx = #animDefs
-                    animIndex[a.id] = idx
-                end
-                an[j] = { idx, r5(a.tp), r5(a.w), r5(a.sp) }
-            end
-
-            outFrames[i] = {
-                r5(f.t), {}, {}, 0,
-                cfList(f.chr), v3List(f.vel), {}, an,
-            }
-        end
-
-        local outEvents = {}
-        for i, e in ipairs(rec.events) do
-            outEvents[i] = { r5(e.t), "k", e.down and 1 or 0, e.key.Name }
-        end
-
-        local last = rec.frames[#rec.frames]
-        return HttpService:JSONEncode({
-            v = 1,
-            name = name,
-            created = os.time(),
-            dur = last and r5(last.t) or 0,
-            defs = animDefs,
-            frames = outFrames,
-            events = outEvents,
-        })
-    end
-
-    local function decodeRecord(json)
-        local ok, data = pcall(function()
-            return HttpService:JSONDecode(json)
-        end)
-        if not ok or type(data) ~= "table" or data.v ~= 1 then
-            return nil
-        end
-
-        local built, rec = pcall(function()
-            local defs = {}
-            for i, d in ipairs(data.defs) do
-                local pr = Enum.AnimationPriority.Core
-                local okPr, found = pcall(function()
-                    return Enum.AnimationPriority[d[4]]
-                end)
-                if okPr and found then
-                    pr = found
-                end
-                defs[i] = { id = d[1], name = d[2], loop = d[3] == 1, pr = pr }
-            end
-
-            local outFrames = {}
-            for i, f in ipairs(data.frames) do
-                local anims = {}
-                for j, a in ipairs(f[8]) do
-                    local def = defs[a[1]]
-                    anims[j] = {
-                        id = def.id, name = def.name, loop = def.loop, pr = def.pr,
-                        tp = a[2], w = a[3], sp = a[4],
-                    }
-                end
-                outFrames[i] = {
-                    t = f[1],
-                    chr = CFrame.new(table.unpack(f[5])),
-                    vel = Vector3.new(f[6][1], f[6][2], f[6][3]),
-                    anims = anims,
-                }
-            end
-
-            local outEvents = {}
-            for _, e in ipairs(data.events) do
-                local kind = e[2]
-                if kind == "k" then
-                    local okKey, key = pcall(function()
-                        return Enum.KeyCode[e[4]]
-                    end)
-                    if okKey and key and REC_KEYS[key] then
-                        outEvents[#outEvents + 1] = {
-                            t = e[1], kind = "key", down = e[3] == 1, key = key,
-                        }
-                    end
-                end
-            end
-
-            return { frames = outFrames, events = outEvents }
-        end)
-
-        if built and rec and #rec.frames >= 2 then
-            return rec
-        end
-        return nil
-    end
-
-    --------------------------------------------------
-    -- MAGAZYN NAGRAN (pliki; cache w pamieci)
-    --------------------------------------------------
-    local hasFS = type(writefile) == "function"
-        and type(readfile) == "function"
-        and type(isfile) == "function"
-        and type(listfiles) == "function"
-        and type(delfile) == "function"
-        and type(isfolder) == "function"
+    local hasFS = type(writefile) == "function" and type(readfile) == "function"
+        and type(isfile) == "function" and type(listfiles) == "function"
+        and type(delfile) == "function" and type(isfolder) == "function"
         and type(makefolder) == "function"
 
-    if hasFS then
-        pcall(function()
-            if not isfolder(FOLDER) then
-                makefolder(FOLDER)
-            end
+    local function makeLabel(order, text)
+        local label = Instance.new("TextLabel")
+        label.LayoutOrder = order
+        label.Size = UDim2.new(1, 0, 0, 22)
+        label.BackgroundTransparency = 1
+        label.Font = Enum.Font.BuilderSans
+        label.TextSize = 12
+        label.TextColor3 = COLORS.muted
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.TextTruncate = Enum.TextTruncate.AtEnd
+        label.Text = text
+        label.ZIndex = 4
+        label.Parent = group
+        onRepaint(function()
+            label.TextColor3 = COLORS.muted
         end)
+        return label
     end
 
-    local cache = {} -- nazwa -> nagranie (zdekodowane)
-
-    local function pathFor(name)
-        return FOLDER .. "/" .. name .. ".json"
+    if not hasFS then
+        makeLabel(1, "Needs writefile / readfile / listfiles - not available in this executor.")
+        return
     end
 
-    local function fileExists(name)
-        if not hasFS then
-            return false
-        end
-        local ok, result = pcall(isfile, pathFor(name))
-        return ok and result == true
-    end
+    uiState.ensureDir(FOLDER)
+    uiState.ensureDir(uiState.EXPORT_DIR)
+    uiState.ensureDir(uiState.IMPORT_DIR)
 
-    local function nameExists(name)
-        return cache[name] ~= nil or fileExists(name)
-    end
-
+    --------------------------------------------------
+    -- storage
+    --------------------------------------------------
     local function cleanName(text)
         local t = tostring(text or "")
         t = t:gsub("[^%w _%-%.]", "")
@@ -16533,50 +18811,31 @@ end)()
         return t:sub(1, 40)
     end
 
-    local function uniqueName(base)
-        if base == "" then
-            local n = 1
-            while nameExists("Rec " .. n) do
-                n = n + 1
-            end
-            return "Rec " .. n
-        end
-        if not nameExists(base) then
-            return base
-        end
-        local n = 2
-        while nameExists(base .. " (" .. n .. ")") do
-            n = n + 1
-        end
-        return base .. " (" .. n .. ")"
+    local function pathFor(name)
+        return FOLDER .. "/" .. name .. ".cfg"
     end
 
-    -- "Rec 2" przed "Rec 10"
+    local function fileExists(path)
+        local ok, result = pcall(isfile, path)
+        return ok and result == true
+    end
+
     local function sortKey(name)
         return (name:lower():gsub("%d+", function(d)
             return string.rep("0", math.max(0, 8 - #d)) .. d
         end))
     end
 
-    local function listNames()
-        local set = {}
-        for name in pairs(cache) do
-            set[name] = true
-        end
-        if hasFS then
-            local ok, files = pcall(listfiles, FOLDER)
-            if ok and type(files) == "table" then
-                for _, path in ipairs(files) do
-                    local name = tostring(path):match("([^/\\]+)%.json$")
-                    if name then
-                        set[name] = true
-                    end
+    local function listConfigs()
+        local names = {}
+        local ok, files = pcall(listfiles, FOLDER)
+        if ok and type(files) == "table" then
+            for _, path in ipairs(files) do
+                local name = tostring(path):match("([^/\\]+)%.cfg$")
+                if name then
+                    names[#names + 1] = name
                 end
             end
-        end
-        local names = {}
-        for name in pairs(set) do
-            names[#names + 1] = name
         end
         table.sort(names, function(a, b)
             return sortKey(a) < sortKey(b)
@@ -16584,1147 +18843,481 @@ end)()
         return names
     end
 
-    local function saveRecord(name, rec)
-        cache[name] = rec
-        if not hasFS then
-            return "memory"
-        end
-        local okEnc, json = pcall(encodeRecord, rec, name)
-        if not okEnc then
-            return "failed"
-        end
-        if not pcall(writefile, pathFor(name), json) then
-            return "failed"
-        end
-        return "file"
-    end
-
-    local function loadRecord(name)
-        if cache[name] then
-            return cache[name]
-        end
-        if not hasFS then
+    local function readAutoload()
+        if not fileExists(AUTOLOAD_FILE) then
             return nil
         end
-        local ok, content = pcall(readfile, pathFor(name))
-        if not ok or type(content) ~= "string" then
+        local ok, text = pcall(readfile, AUTOLOAD_FILE)
+        if not ok or type(text) ~= "string" then
             return nil
         end
-        local rec = decodeRecord(content)
-        if rec then
-            cache[name] = rec
+        local name = cleanName(text)
+        if name ~= "" and fileExists(pathFor(name)) then
+            return name
         end
-        return rec
+        return nil
     end
 
-    local function deleteRecord(name)
-        cache[name] = nil
-        if hasFS and fileExists(name) then
-            pcall(delfile, pathFor(name))
+    local function writeAutoload(name)
+        if name then
+            pcall(writefile, AUTOLOAD_FILE, name)
+        elseif fileExists(AUTOLOAD_FILE) then
+            pcall(delfile, AUTOLOAD_FILE)
         end
     end
 
-    -- zwraca true przy sukcesie
-    local function renameRecord(old, new)
-        if nameExists(new) then
+    local function saveConfig(name)
+        return (pcall(writefile, pathFor(name), uiState.buildConfigText(true)))
+    end
+
+    local function loadConfig(name)
+        if not fileExists(pathFor(name)) then
             return false
         end
-        if hasFS and fileExists(old) then
-            local okRead, content = pcall(readfile, pathFor(old))
-            if not okRead or type(content) ~= "string" then
-                return false
-            end
-            if not pcall(writefile, pathFor(new), content) then
-                return false
-            end
-            pcall(delfile, pathFor(old))
+        local ok, text = pcall(readfile, pathFor(name))
+        if not ok or type(text) ~= "string" or not uiState.applyConfigText then
+            return false
         end
-        if cache[old] then
-            cache[new] = cache[old]
-            cache[old] = nil
+        return (pcall(uiState.applyConfigText, text))
+    end
+
+    local function deleteConfig(name)
+        if fileExists(pathFor(name)) then
+            pcall(delfile, pathFor(name))
         end
-        return true
+        if readAutoload() == nil and fileExists(AUTOLOAD_FILE) then
+            writeAutoload(nil)
+        end
+    end
+
+    local function exportString(name)
+        if not fileExists(pathFor(name)) then
+            return nil
+        end
+        local ok, text = pcall(readfile, pathFor(name))
+        if not ok or type(text) ~= "string" then
+            return nil
+        end
+        return CFG_PREFIX .. uiState.b64enc(name .. "\n" .. text)
+    end
+
+    -- returns the stored name, or nil when the string is not a valid config
+    local function importConfigString(str)
+        local raw = uiState.b64dec(str:sub(#CFG_PREFIX + 1))
+        local name, text = raw:match("^([^\n]*)\n(.*)$")
+        if not name or not text or #text > 400000 then
+            return nil
+        end
+        if not (text:find("[color]", 1, true) or text:find("[ui]", 1, true)) then
+            return nil
+        end
+        name = cleanName(name)
+        if name == "" then
+            name = "Imported"
+        end
+        local final, n = name, 2
+        while fileExists(pathFor(final)) do
+            final = name .. " (" .. n .. ")"
+            n += 1
+        end
+        if not pcall(writefile, pathFor(final), text) then
+            return nil
+        end
+        return final
     end
 
     --------------------------------------------------
-    -- UI (strona Recorder)
+    -- UI
     --------------------------------------------------
-    local statusLabel = Instance.new("TextLabel")
-    statusLabel.Name = "RecStatus"
-    statusLabel.LayoutOrder = 0
-    statusLabel.Size = UDim2.new(1, 0, 0, 22)
-    statusLabel.BackgroundTransparency = 1
-    statusLabel.Font = Enum.Font.BuilderSans
-    statusLabel.TextSize = 14
-    statusLabel.TextColor3 = COLORS.muted
-    statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-    statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    statusLabel.Text = hasFS and "Idle" or "No file API - recordings kept in memory only"
-    statusLabel.ZIndex = 3
-    statusLabel.Parent = page
-
-    onRepaint(function()
-        statusLabel.TextColor3 = COLORS.muted
-    end)
-
-    local function setStatus(text)
-        statusLabel.Text = text
-    end
-
-    -- master toggle na samej gorze zakladki
-    local recToggleBtn, recToggleUpdate = createToggle("Recorder", -1, recEnabled, page,
-        "Turns the Recorder on. While it is off the whole tab is locked and the Auto / hotkey checks do not run.")
-
-    -- rzad z dwoma przyciskami obok siebie (Record | Stop)
-    local buttonRow = Instance.new("Frame")
-    buttonRow.Name = "RecButtons"
-    buttonRow.LayoutOrder = 1
-    buttonRow.Size = UDim2.new(1, 0, 0, 30)
-    buttonRow.BackgroundTransparency = 1
-    buttonRow.ZIndex = 3
-    buttonRow.Parent = page
-
-    local function makeAction(name, text, position, tooltipText)
-        local button = Instance.new("TextButton")
-        button.Name = name
-        button.Position = position
-        button.Size = UDim2.new(0.5, -2, 1, 0)
-        button.BackgroundColor3 = COLORS.row
-        button.BorderSizePixel = 0
-        button.AutoButtonColor = false
-        button.Font = Enum.Font.BuilderSansMedium
-        button.TextSize = 16
-        button.Text = text
-        button.TextColor3 = COLORS.text
-        button.ZIndex = 3
-        button.Parent = buttonRow
-        addCorner(button, 6)
-        addDepth(button)
-        addHover(button)
-        addPressEffect(button)
-
-        onRepaint(function()
-            button.BackgroundColor3 = COLORS.row
-        end)
-
-        if tooltipText then
-            uiState.attachTooltip(button, tooltipText)
-        end
-
-        return button
-    end
-
-    local recBtn = makeAction("RecordButton", "Record", UDim2.new(0, 0, 0, 0),
-        "Start recording movement (W A S D + Space) and animations. Camera and mouse are not recorded.")
-    local stopBtn = makeAction("StopButton", "Stop", UDim2.new(0.5, 2, 0, 0),
-        "Stop recording (it gets saved to the list) or stop a replay.")
-
-    -- pole z nazwa dla kolejnego nagrania
     local nameBox = Instance.new("TextBox")
-    nameBox.Name = "RecName"
-    nameBox.LayoutOrder = 3
+    nameBox.Name = "ConfigName"
+    nameBox.LayoutOrder = 1
     nameBox.Size = UDim2.new(1, 0, 0, 28)
-    nameBox.BackgroundColor3 = COLORS.row
+    nameBox.BackgroundColor3 = COLORS.option
     nameBox.BorderSizePixel = 0
     nameBox.Font = Enum.Font.BuilderSans
-    nameBox.TextSize = 15
+    nameBox.TextSize = 13
     nameBox.TextColor3 = COLORS.text
-    nameBox.PlaceholderText = "Name for the next recording (optional)"
+    nameBox.PlaceholderText = "Config name"
     nameBox.PlaceholderColor3 = COLORS.muted
     nameBox.TextXAlignment = Enum.TextXAlignment.Left
     nameBox.ClearTextOnFocus = false
     nameBox.Text = ""
-    nameBox.ZIndex = 3
-    nameBox.Parent = page
+    nameBox.ZIndex = 4
+    nameBox.Parent = group
     addCorner(nameBox, 6)
     addStroke(nameBox, 0.4)
-
     do
         local pad = Instance.new("UIPadding")
         pad.PaddingLeft = UDim.new(0, 8)
         pad.PaddingRight = UDim.new(0, 8)
         pad.Parent = nameBox
     end
-
     onRepaint(function()
-        nameBox.BackgroundColor3 = COLORS.row
+        nameBox.BackgroundColor3 = COLORS.option
         nameBox.TextColor3 = COLORS.text
         nameBox.PlaceholderColor3 = COLORS.muted
     end)
 
-    uiState.attachTooltip(nameBox,
-        "Name for the next recording. Leave empty for 'Rec 1', 'Rec 2'... Rename saved ones by editing their name in the list.")
-
-    -- keybind Record / Stop (zmiana: 2x klik w pole i klawisz; Backspace / Del / PPM = brak)
-    do
-        local keyRow = Instance.new("Frame")
-        keyRow.Name = "RecKeyRow"
-        keyRow.LayoutOrder = 2
-        keyRow.Size = UDim2.new(1, 0, 0, 26)
-        keyRow.BackgroundColor3 = COLORS.row
-        keyRow.BorderSizePixel = 0
-        keyRow.ZIndex = 3
-        keyRow.Parent = page
-        addCorner(keyRow, 6)
-
-        local keyLabel = Instance.new("TextLabel")
-        keyLabel.Size = UDim2.new(0.7, 0, 1, 0)
-        keyLabel.Position = UDim2.fromOffset(8, 0)
-        keyLabel.BackgroundTransparency = 1
-        keyLabel.FontFace = FontKit.Medium
-        keyLabel.TextSize = 14
-        keyLabel.TextColor3 = COLORS.text
-        keyLabel.TextXAlignment = Enum.TextXAlignment.Left
-        keyLabel.Text = "Record / Stop key"
-        keyLabel.ZIndex = 4
-        keyLabel.Parent = keyRow
-
-        onRepaint(function()
-            keyRow.BackgroundColor3 = COLORS.row
-            keyLabel.TextColor3 = COLORS.text
-        end)
-
-        if uiState.attachKeyBox then
-            local box = uiState.attachKeyBox(keyRow, "recKey", "Record / Stop")
-            box.Position = UDim2.new(1, -6, 0.5, 0)
+    local function makeButtonRow(order, labels, tooltips)
+        local row = Instance.new("Frame")
+        row.LayoutOrder = order
+        row.Size = UDim2.new(1, 0, 0, 28)
+        row.BackgroundTransparency = 1
+        row.ZIndex = 3
+        row.Parent = group
+        local count = #labels
+        local buttons = {}
+        for i, text in ipairs(labels) do
+            local button = Instance.new("TextButton")
+            button.Position = UDim2.new((i - 1) / count, i == 1 and 0 or 2, 0, 0)
+            button.Size = UDim2.new(1 / count, -2, 1, 0)
+            button.BackgroundColor3 = COLORS.option
+            button.BorderSizePixel = 0
+            button.AutoButtonColor = false
+            button.FontFace = FontKit.SemiBold
+            button.TextSize = 14
+            button.TextColor3 = COLORS.text
+            button.Text = text
+            button.ZIndex = 4
+            button.Parent = row
+            addCorner(button, 6)
+            addStroke(button, 0.4)
+            addPressEffect(button)
+            if tooltips and tooltips[i] then
+                            end
+            buttons[i] = button
         end
+        onRepaint(function()
+            for _, button in ipairs(buttons) do
+                button.BackgroundColor3 = COLORS.option
+            end
+        end)
+        return buttons
     end
 
-    -- lista nagran
+    local mainButtons = makeButtonRow(2, { "Save", "Load", "Delete" }, {
+        "Save the current settings, colors, keybinds and toggles under this name (overwrites).",
+        "Load this config and apply it right away.",
+        "Delete this config. Click twice to confirm.",
+    })
+    local saveBtn, loadBtn, deleteBtn = mainButtons[1], mainButtons[2], mainButtons[3]
+    local deleteColor = Color3.fromRGB(255, 125, 135)
+    deleteBtn.TextColor3 = deleteColor
+
     local listFrame = Instance.new("ScrollingFrame")
-    listFrame.Name = "RecList"
-    listFrame.LayoutOrder = 4
-    listFrame.Size = UDim2.new(1, 0, 0, 200)
+    listFrame.Name = "ConfigList"
+    listFrame.LayoutOrder = 3
+    listFrame.Size = UDim2.new(1, 0, 0, 104)
     listFrame.BackgroundColor3 = COLORS.option
     listFrame.BorderSizePixel = 0
-    listFrame.ZIndex = 3
+    listFrame.ZIndex = 4
     listFrame.ScrollingDirection = Enum.ScrollingDirection.Y
     listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
     listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
     listFrame.ScrollBarThickness = 3
     listFrame.ScrollBarImageColor3 = COLORS.accent
     listFrame.ScrollBarImageTransparency = 0.3
-    listFrame.Parent = page
+    listFrame.Parent = group
     addCorner(listFrame, 6)
-
     do
         local layout = Instance.new("UIListLayout")
         layout.SortOrder = Enum.SortOrder.LayoutOrder
         layout.Padding = UDim.new(0, 3)
         layout.Parent = listFrame
-
         local pad = Instance.new("UIPadding")
         pad.PaddingTop = UDim.new(0, 4)
         pad.PaddingBottom = UDim.new(0, 4)
         pad.PaddingLeft = UDim.new(0, 4)
-        pad.PaddingRight = UDim.new(0, 8) -- miejsce na suwak
+        pad.PaddingRight = UDim.new(0, 8)
         pad.Parent = listFrame
     end
-
     onRepaint(function()
         listFrame.BackgroundColor3 = COLORS.option
         listFrame.ScrollBarImageColor3 = COLORS.accent
     end)
 
-    -- Auto: nagrania, ktore same odpalaja sie w poblizu swojego startu
-    local autoStart, autoArmed = {}, {} -- nazwa -> pozycja startu ; nazwa -> czy gotowe do odpalenia
+    local transferButtons = makeButtonRow(4, { "Export", "Import", "Startup: Off" }, {
+        "Copy this config as a shareable string (also saved to " .. uiState.EXPORT_DIR .. ").",
+        "Import from the box below, the clipboard, or .txt files in " .. uiState.IMPORT_DIR .. ".",
+        "Load the selected config automatically every time the script starts.",
+    })
+    local exportBtn, importBtn, startupBtn = transferButtons[1], transferButtons[2], transferButtons[3]
 
-    local function setAuto(name, on)
-        if not on then
-            autoStart[name], autoArmed[name] = nil, nil
-            setStatus("Auto off: '" .. name .. "'")
-            return false
-        end
-        local rec = loadRecord(name)
-        if not rec or #rec.frames < 2 then
-            setStatus("Can't load '" .. name .. "'")
-            return false
-        end
-        local pos = rec.frames[1].chr.Position
-        autoStart[name] = pos
-        -- jesli juz stoisz przy starcie, Auto zadziala dopiero po odejsciu i powrocie
-        local hrp = getHRP()
-        autoArmed[name] = not hrp or (hrp.Position - pos).Magnitude > AUTO_RADIUS
-        setStatus("Auto on: '" .. name .. "'")
-        return true
-    end
-
-    local startReplay -- forward (uzywane przez wiersze listy)
-    local refreshList -- forward
-
-    local function makeRow(name, order)
-        local row = Instance.new("Frame")
-        row.Name = "RecRow"
-        row.LayoutOrder = order
-        row.Size = UDim2.new(1, 0, 0, 28)
-        row.BackgroundColor3 = COLORS.row
-        row.BorderSizePixel = 0
-        row.ZIndex = 4
-        row.Parent = listFrame
-        addCorner(row, 6)
-
-        -- nazwa = pole edytowalne (zmiana nazwy po wyjsciu z pola)
-        local rowName = Instance.new("TextBox")
-        rowName.Name = "Name"
-        rowName.Size = UDim2.new(1, -120, 1, 0)
-        rowName.BackgroundTransparency = 1
-        rowName.Font = Enum.Font.BuilderSansMedium
-        rowName.TextSize = 15
-        rowName.TextColor3 = COLORS.text
-        rowName.TextXAlignment = Enum.TextXAlignment.Left
-        rowName.TextTruncate = Enum.TextTruncate.AtEnd
-        rowName.ClearTextOnFocus = false
-        rowName.Text = name
-        rowName.ZIndex = 5
-        rowName.Parent = row
-
+    local importBox = Instance.new("TextBox")
+    importBox.Name = "ConfigImportBox"
+    importBox.LayoutOrder = 5
+    importBox.Size = UDim2.new(1, 0, 0, 28)
+    importBox.BackgroundColor3 = COLORS.option
+    importBox.BorderSizePixel = 0
+    importBox.Font = Enum.Font.BuilderSans
+    importBox.TextSize = 12
+    importBox.TextColor3 = COLORS.text
+    importBox.PlaceholderText = "Paste an exported config string (or leave empty to use the clipboard)"
+    importBox.PlaceholderColor3 = COLORS.muted
+    importBox.TextXAlignment = Enum.TextXAlignment.Left
+    importBox.TextTruncate = Enum.TextTruncate.AtEnd
+    importBox.ClearTextOnFocus = false
+    importBox.Text = ""
+    importBox.ZIndex = 4
+    importBox.Parent = group
+    addCorner(importBox, 6)
+    addStroke(importBox, 0.4)
+    do
         local pad = Instance.new("UIPadding")
         pad.PaddingLeft = UDim.new(0, 8)
-        pad.Parent = rowName
+        pad.PaddingRight = UDim.new(0, 8)
+        pad.Parent = importBox
+    end
+    onRepaint(function()
+        importBox.BackgroundColor3 = COLORS.option
+        importBox.TextColor3 = COLORS.text
+        importBox.PlaceholderColor3 = COLORS.muted
+    end)
 
-        local function makeSmall(text, xOffset, color)
-            local b = Instance.new("TextButton")
-            b.Size = UDim2.fromOffset(34, 22)
-            b.AnchorPoint = Vector2.new(1, 0.5)
-            b.Position = UDim2.new(1, xOffset, 0.5, 0)
-            b.BackgroundColor3 = COLORS.option
-            b.BorderSizePixel = 0
-            b.AutoButtonColor = false
-            b.Font = Enum.Font.BuilderSansBold
-            b.TextSize = 14
-            b.Text = text
-            b.TextColor3 = color
-            b.ZIndex = 5
-            b.Parent = row
-            addCorner(b, 5)
-            addPressEffect(b)
-            return b
-        end
-
-        local autoBtn = makeSmall("Auto", -80, COLORS.muted)
-        local playBtn = makeSmall("Play", -42, COLORS.text)
-        local delColor = Color3.fromRGB(255, 125, 135)
-        local delBtn = makeSmall("Del", -4, delColor)
-
-        local autoOnColor = Color3.fromRGB(120, 255, 150)
-        local function updateAuto()
-            autoBtn.TextColor3 = autoStart[name] and autoOnColor or COLORS.muted
-        end
-        updateAuto()
-
-        autoBtn.Activated:Connect(function()
-            setAuto(name, not autoStart[name])
-            updateAuto()
-        end)
-
-        rowName.FocusLost:Connect(function()
-            local new = cleanName(rowName.Text)
-            if new == "" or new == name then
-                rowName.Text = name
-                return
-            end
-            if renameRecord(name, new) then
-                if autoStart[name] then
-                    autoStart[new], autoArmed[new] = autoStart[name], autoArmed[name]
-                    autoStart[name], autoArmed[name] = nil, nil
-                end
-                setStatus("Renamed to '" .. new .. "'")
-            else
-                setStatus("Can't rename: name taken or file error")
-            end
-            task.defer(refreshList)
-        end)
-
-        playBtn.Activated:Connect(function()
-            startReplay(name)
-        end)
-
-        -- kasowanie: pierwszy klik uzbraja ("Sure?"), drugi kasuje
-        local armToken = 0
-        delBtn.Activated:Connect(function()
-            if armToken ~= 0 then
-                armToken = 0
-                deleteRecord(name)
-                autoStart[name], autoArmed[name] = nil, nil
-                setStatus("Deleted '" .. name .. "'")
-                task.defer(refreshList)
-                return
-            end
-            armToken = os.clock()
-            local mine = armToken
-            delBtn.Text = "Sure?"
-            delBtn.TextColor3 = Color3.fromRGB(255, 70, 80)
-            task.delay(2.5, function()
-                if armToken == mine and delBtn.Parent then
-                    armToken = 0
-                    delBtn.Text = "Del"
-                    delBtn.TextColor3 = delColor
-                end
-            end)
-        end)
-
-        onRepaint(function()
-            row.BackgroundColor3 = COLORS.row
-            rowName.TextColor3 = COLORS.text
-            playBtn.BackgroundColor3 = COLORS.option
-            autoBtn.BackgroundColor3 = COLORS.option
-            delBtn.BackgroundColor3 = COLORS.option
-            playBtn.TextColor3 = COLORS.text
-            updateAuto()
-        end)
+    local statusLabel = makeLabel(6, "Idle")
+    local function setStatus(text)
+        statusLabel.Text = text
     end
 
-    refreshList = function()
-        if not uiAlive then
-            return
-        end
+    --------------------------------------------------
+    -- list + state
+    --------------------------------------------------
+    local autoloadName = readAutoload()
+    local refreshList
 
+    local function currentName()
+        return cleanName(nameBox.Text)
+    end
+
+    local function refreshStartup()
+        local name = currentName()
+        local on = name ~= "" and autoloadName == name
+        startupBtn.Text = on and "Startup: On" or "Startup: Off"
+        startupBtn.TextColor3 = on and Color3.fromRGB(120, 255, 150) or COLORS.text
+    end
+    onRepaint(refreshStartup)
+
+    refreshList = function()
         for _, child in ipairs(listFrame:GetChildren()) do
             if child:IsA("GuiObject") then
                 child:Destroy()
             end
         end
-
-        local names = listNames()
+        local names = listConfigs()
         if #names == 0 then
             local empty = Instance.new("TextLabel")
-            empty.Name = "Empty"
             empty.LayoutOrder = 1
-            empty.Size = UDim2.new(1, 0, 0, 28)
+            empty.Size = UDim2.new(1, 0, 0, 26)
             empty.BackgroundTransparency = 1
             empty.Font = Enum.Font.BuilderSans
-            empty.TextSize = 14
+            empty.TextSize = 12
             empty.TextColor3 = COLORS.muted
-            empty.Text = "No recordings yet"
-            empty.ZIndex = 4
+            empty.Text = "No configs yet - type a name and press Save"
+            empty.ZIndex = 5
             empty.Parent = listFrame
             return
         end
-
+        local selected = currentName()
         for i, name in ipairs(names) do
-            makeRow(name, i)
+            local row = Instance.new("TextButton")
+            row.LayoutOrder = i
+            row.Size = UDim2.new(1, 0, 0, 26)
+            row.BackgroundColor3 = name == selected and COLORS.rowHover or COLORS.row
+            row.BorderSizePixel = 0
+            row.AutoButtonColor = false
+            row.FontFace = FontKit.Medium
+            row.TextSize = 14
+            row.TextColor3 = COLORS.text
+            row.TextXAlignment = Enum.TextXAlignment.Left
+            row.TextTruncate = Enum.TextTruncate.AtEnd
+            row.Text = (name == autoloadName and "★  " or "") .. name
+            row.ZIndex = 5
+            row.Parent = listFrame
+            addCorner(row, 5)
+            addPressEffect(row)
+            local pad = Instance.new("UIPadding")
+            pad.PaddingLeft = UDim.new(0, 8)
+            pad.Parent = row
+            row.Activated:Connect(function()
+                nameBox.Text = name
+            end)
         end
     end
 
-    local function refreshButtons()
-        recBtn.Text = recording and "Recording..." or "Record"
-        recBtn.TextColor3 = recording and Color3.fromRGB(255, 110, 120) or COLORS.text
-    end
-
-    onRepaint(refreshButtons)
-
-    local function clearConnections()
-        for _, c in ipairs(connections) do
-            c:Disconnect()
-        end
-        connections = {}
-    end
-
-    -- klik w panel debugowy nie trafia do nagrania
-    local function overPanel(pos)
-        if not frame.Visible then
-            return false
-        end
-        local p, s = frame.AbsolutePosition, frame.AbsoluteSize
-        return pos.X >= p.X and pos.X <= p.X + s.X and pos.Y >= p.Y and pos.Y <= p.Y + s.Y
-    end
+    nameBox:GetPropertyChangedSignal("Text"):Connect(function()
+        refreshStartup()
+        refreshList()
+    end)
 
     --------------------------------------------------
-    -- NAGRYWANIE
+    -- actions
     --------------------------------------------------
-    local mouseIndex = {
-        [Enum.UserInputType.MouseButton1] = 0,
-        [Enum.UserInputType.MouseButton2] = 1,
-        [Enum.UserInputType.MouseButton3] = 2,
-    }
-
-    -- migawka wszystkich aktualnie odtwarzanych animacji postaci
-    local function snapshotAnimations()
-        local list = {}
-        local animator = getAnimator()
-        if not animator then
-            return list
-        end
-
-        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-            local anim = track.Animation
-            if anim and anim.AnimationId ~= "" and track.WeightCurrent > 0.001 then
-                table.insert(list, {
-                    id = anim.AnimationId,
-                    name = track.Name,
-                    tp = track.TimePosition,
-                    w = track.WeightCurrent,
-                    sp = track.Speed,
-                    loop = track.Looped,
-                    pr = track.Priority,
-                })
-            end
-        end
-        return list
-    end
-
-    local function startRecording()
-        if not recEnabled or recording or replaying or uiState.recApproaching then
+    saveBtn.Activated:Connect(function()
+        local name = currentName()
+        if name == "" then
+            setStatus("Type a name first")
             return
         end
-        if not getHRP() then
-            return
-        end
-
-        frames, events = {}, {}
-        recording = true
-        refreshButtons()
-
-        local t0 = os.clock()
-        local lastStatus = 0
-
-        -- na samym koncu klatki, gdy kamera ma juz finalna pozycje
-        RunService:BindToRenderStep(REC_NAME, Enum.RenderPriority.Last.Value, function()
-            local hrp = getHRP()
-            if not hrp then
-                return
+        local existed = fileExists(pathFor(name))
+        if saveConfig(name) then
+            setStatus((existed and "Updated '" or "Saved '") .. name .. "'")
+            if notify then
+                pcall(notify, "Config saved: " .. name)
             end
-
-            local now = os.clock()
-            table.insert(frames, {
-                t = now - t0,
-                chr = hrp.CFrame,
-                vel = hrp.AssemblyLinearVelocity,
-                anims = snapshotAnimations(),
-            })
-
-            if now - lastStatus > 0.2 then
-                lastStatus = now
-                setStatus(string.format("Recording... %.1fs", now - t0))
-            end
-        end)
-
-        local function logInput(input, isDown)
-            if input.UserInputType ~= Enum.UserInputType.Keyboard then
-                return
-            end
-            if UserInputService:GetFocusedTextBox() then
-                return -- nie nagrywa pisania na czacie / w polach UI
-            end
-            local key = input.KeyCode
-            -- tylko W A S D i spacja; klawisz sterujacy Recorderem nigdy nie trafia do nagrania
-            if not REC_KEYS[key] or key == uiState.recKey or key == uiState.uiKey then
-                return
-            end
-            table.insert(events, {
-                t = os.clock() - t0, kind = "key",
-                down = isDown, key = key,
-            })
-        end
-
-        -- gameProcessed celowo ignorowane, zeby nie gubic inputow obsluzonych przez Roblox
-        table.insert(connections, UserInputService.InputBegan:Connect(function(i)
-            logInput(i, true)
-        end))
-        table.insert(connections, UserInputService.InputEnded:Connect(function(i)
-            logInput(i, false)
-        end))
-    end
-
-    local function stopRecording()
-        if not recording then
-            return
-        end
-        recording = false
-        RunService:UnbindFromRenderStep(REC_NAME)
-        clearConnections()
-        refreshButtons()
-
-        if #frames < 2 then
-            setStatus("Nothing recorded")
-            return
-        end
-
-        -- nazwa z pola (lub "Rec N"), zawsze unikalna
-        local name = uniqueName(cleanName(nameBox.Text))
-        if uiAlive then
-            nameBox.Text = ""
-        end
-
-        local result = saveRecord(name, { frames = frames, events = events })
-        frames, events = {}, {}
-
-        if result == "failed" then
-            setStatus("Save failed (kept in memory only): " .. name)
-        elseif result == "memory" then
-            setStatus("Saved in memory (no file API): " .. name)
         else
-            setStatus("Saved '" .. name .. "' to " .. FOLDER)
+            setStatus("Save failed")
         end
         refreshList()
-    end
+    end)
 
-    --------------------------------------------------
-    -- REPLAY (VirtualInputManager + animacje)
-    --------------------------------------------------
-    local heldKeys, heldMouse = {}, {}
-    local virtualPending = {} -- key -> lista czasow wyslanych przez replay eventow (zeby blokada ich nie wycinala)
-
-    local function sendEvent(e)
-        if e.kind == "key" then
-            if e.key == uiState.recKey then
-                return -- klawisz sterujacy Recorderem nie jest odtwarzany
-            end
-            heldKeys[e.key] = e.down or nil
-            local list = virtualPending[e.key]
-            if not list then
-                list = {}
-                virtualPending[e.key] = list
-            end
-            table.insert(list, os.clock())
-            pcall(function()
-                VirtualInputManager:SendKeyEvent(e.down, e.key, false, game)
-            end)
-        elseif e.kind == "mouse" then
-            heldMouse[e.button] = e.down and e.mouse or nil
-            pcall(function()
-                VirtualInputManager:SendMouseMoveEvent(e.mouse.X, e.mouse.Y, game)
-                VirtualInputManager:SendMouseButtonEvent(e.mouse.X, e.mouse.Y, e.button, e.down, game, 0)
-            end)
-        elseif e.kind == "wheel" then
-            pcall(function()
-                VirtualInputManager:SendMouseWheelEvent(e.mouse.X, e.mouse.Y, e.forward, game)
-            end)
-        end
-    end
-
-    --------------------------------------------------
-    -- BLOKADA MANUALNEGO INPUTU (dochodzenie do startu + replay)
-    --------------------------------------------------
-    local BLOCK_ACTION = "DUELS_RecInputBlock"
-    local blockKeys = {
-        Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.Space,
-        Enum.KeyCode.Up, Enum.KeyCode.Down, Enum.KeyCode.Left, Enum.KeyCode.Right,
-        Enum.KeyCode.Thumbstick1, Enum.KeyCode.ButtonA,
-    }
-    local inputBlocked = false
-
-    -- eventy z VirtualInputManager (replay) przepuszczamy, prawdziwe klawisze wycinamy
-    local function blockHandler(_, state, input)
-        if not inputBlocked then
-            return Enum.ContextActionResult.Pass
-        end
-        local key = input.KeyCode
-        local list = virtualPending[key]
-        if list then
-            local now = os.clock()
-            while list[1] and now - list[1] > 0.3 do
-                table.remove(list, 1)
-            end
-            if list[1] then
-                table.remove(list, 1)
-                return Enum.ContextActionResult.Pass -- to nasz event z replaya
-            end
-        end
-        -- puszczenie klawisza wcisnietego jeszcze przed blokada: przepusc (zeby nie zostal "zawieszony"),
-        -- chyba ze to klawisz, ktory replay akurat trzyma
-        if state == Enum.UserInputState.End and not heldKeys[key] then
-            return Enum.ContextActionResult.Pass
-        end
-        return Enum.ContextActionResult.Sink
-    end
-
-    local function setInputBlock(on)
-        on = on and true or false
-        if on == inputBlocked then
+    loadBtn.Activated:Connect(function()
+        local name = currentName()
+        if name == "" or not fileExists(pathFor(name)) then
+            setStatus("Pick a saved config to load")
             return
         end
-        inputBlocked = on
-        if on then
-            pcall(function()
-                ContextActionService:BindActionAtPriority(
-                    BLOCK_ACTION, blockHandler, false,
-                    Enum.ContextActionPriority.High.Value + 100,
-                    table.unpack(blockKeys)
-                )
-            end)
+        if loadConfig(name) then
+            setStatus("Loaded '" .. name .. "'")
+            if notify then
+                pcall(notify, "Config loaded: " .. name)
+            end
         else
-            pcall(function()
-                ContextActionService:UnbindAction(BLOCK_ACTION)
-            end)
-            table.clear(virtualPending)
-        end
-    end
-
-    local function unlockInput()
-        setInputBlock(false)
-    end
-
-    -- puszcza wszystko, co zostalo wcisniete (przy Stop / koncu replaya)
-    local function releaseAll()
-        for key in pairs(heldKeys) do
-            pcall(function()
-                VirtualInputManager:SendKeyEvent(false, key, false, game)
-            end)
-        end
-        for button, pos in pairs(heldMouse) do
-            pcall(function()
-                VirtualInputManager:SendMouseButtonEvent(pos.X, pos.Y, button, false, game, 0)
-            end)
-        end
-        heldKeys, heldMouse = {}, {}
-    end
-
-    local oldCamType
-    local replayTracks, ownedTracks = {}, {} -- id -> track | false ; track -> true
-    local animateScript
-
-    local function stopReplay(finished)
-        if not replaying then
-            return
-        end
-        replaying = false
-        RunService:UnbindFromRenderStep(REPLAY_NAME)
-        releaseAll()
-        unlockInput()
-
-        for _, track in pairs(replayTracks) do
-            if track then
-                track:Stop(0)
-            end
-        end
-        replayTracks, ownedTracks = {}, {}
-
-        if animateScript and animateScript.Parent then
-            animateScript.Disabled = false -- domyslne animacje wracaja
-        end
-        animateScript = nil
-
-        refreshButtons()
-        setStatus(finished and "Replay finished" or "Replay stopped")
-    end
-
-    -- odtwarza nagrane animacje dokladnie tak, jak byly w danej klatce
-    local function applyAnimations(a, t)
-        local animator = getAnimator()
-        if not animator then
-            return
-        end
-
-        local want = {}
-        for _, rec in ipairs(a.anims) do
-            want[rec.id] = true
-
-            local track = replayTracks[rec.id]
-            if track == nil then
-                local anim = Instance.new("Animation")
-                anim.Name = "Replay_" .. rec.name
-                anim.AnimationId = rec.id
-                local ok, tr = pcall(function()
-                    return animator:LoadAnimation(anim)
-                end)
-                track = ok and tr or false
-                replayTracks[rec.id] = track
-                if track then
-                    ownedTracks[track] = true
-                end
-            end
-
-            if track then
-                local w = math.max(rec.w, 0.001)
-                if not track.IsPlaying then
-                    track.Priority = rec.pr
-                    track.Looped = rec.loop
-                    track:Play(0, w, 0) -- predkosc 0: moment trwania ustawiamy recznie
-                end
-                track:AdjustWeight(w, 0)
-
-                local tp = rec.tp + (t - a.t) * rec.sp
-                local len = track.Length
-                if len > 0 then
-                    if rec.loop then
-                        tp = tp % len
-                    else
-                        tp = math.clamp(tp, 0, len)
-                    end
-                end
-                track.TimePosition = tp
-            end
-        end
-
-        -- zatrzymaj nagrane animacje, ktorych nie ma w tej klatce
-        for id, track in pairs(replayTracks) do
-            if track and not want[id] and track.IsPlaying then
-                track:Stop(0)
-            end
-        end
-
-        -- zatrzymaj wszystko obce (domyslne animacje, animacje z gry)
-        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-            if not ownedTracks[track] then
-                track:Stop(0)
-            end
-        end
-    end
-
-    local beginReplay -- forward (wlasciwy replay, wolany po dojsciu do startu)
-    local approachToken = 0
-
-    local function getHumanoid()
-        local char = player.Character
-        return char and char:FindFirstChildOfClass("Humanoid")
-    end
-
-    -- przerywa dochodzenie do startu (stoi w miejscu)
-    local function cancelApproach(message)
-        if not uiState.recApproaching then
-            return
-        end
-        uiState.recApproaching = false
-        approachToken += 1
-        unlockInput()
-        local hrp, hum = getHRP(), getHumanoid()
-        if hrp and hum then
-            hum:MoveTo(hrp.Position)
-        end
-        if message then
-            setStatus(message)
-        end
-    end
-
-    startReplay = function(recName)
-        if not recEnabled or recording or replaying or uiState.recApproaching then
-            return
-        end
-
-        local rec = loadRecord(recName)
-        if not rec or #rec.frames < 2 then
-            setStatus("Can't load '" .. tostring(recName) .. "'")
-            return
-        end
-
-        local hrp, hum = getHRP(), getHumanoid()
-        if not hrp or not hum then
-            return
-        end
-
-        local target = rec.frames[1].chr.Position
-        local dist = (hrp.Position - target).Magnitude
-
-        -- za daleko od poczatku nagrania: nic sie nie dzieje
-        if dist > MAX_START_DISTANCE then
-            setStatus(string.format("Too far from the start (%.0f studs, max %d)", dist, MAX_START_DISTANCE))
-            return
-        end
-
-        -- juz na miejscu: od razu start
-        if dist <= START_RADIUS then
-            beginReplay(recName, rec)
-            return
-        end
-
-        -- dosc blisko: dojdz do startu, dopiero wtedy odtwarzaj
-        uiState.recApproaching = true
-        approachToken += 1
-        local token = approachToken
-        local startedAt = os.clock()
-        setInputBlock(true)
-
-        task.spawn(function()
-            while uiState.recApproaching and token == approachToken and uiAlive do
-                local h, hm = getHRP(), getHumanoid()
-                if not h or not hm then
-                    cancelApproach("Approach cancelled (no character)")
-                    return
-                end
-
-                local d = (h.Position - target).Magnitude
-                if d <= START_RADIUS then
-                    uiState.recApproaching = false
-                    hm:MoveTo(h.Position)
-                    beginReplay(recName, rec)
-                    return
-                end
-
-                if os.clock() - startedAt > APPROACH_TIMEOUT then
-                    cancelApproach("Couldn't reach the start of '" .. recName .. "'")
-                    return
-                end
-
-                hm:MoveTo(target)
-                setStatus(string.format("Walking to start of '%s' (%.0f studs)", recName, d))
-                RunService.Heartbeat:Wait()
-            end
-        end)
-    end
-
-    beginReplay = function(recName, rec)
-        if recording or replaying then
-            return
-        end
-
-        local hrp = getHRP()
-        if not hrp then
-            unlockInput()
-            return
-        end
-
-        local fr, ev = rec.frames, rec.events
-
-        replaying = true
-        setInputBlock(true) -- od teraz manualny input (WASD / spacja / drazek) jest blokowany
-        replayTracks, ownedTracks = {}, {}
-        refreshButtons()
-
-        -- wylacz domyslny skrypt animacji na czas replaya
-        animateScript = player.Character and player.Character:FindFirstChild("Animate")
-        if animateScript then
-            animateScript.Disabled = true
-        end
-
-        -- bez teleportu na starcie: postac juz podeszla do miejsca startu pieszo
-
-        local fi, ei = 1, 1
-        local t0 = os.clock()
-        local lastStatus = 0
-        local total = fr[#fr].t
-
-        -- tuz PRZED przetwarzaniem inputow, zeby ruch liczyl sie wzgledem wlasciwej kamery
-        RunService:BindToRenderStep(REPLAY_NAME, Enum.RenderPriority.Input.Value - 1, function()
-            local hrp = getHRP()
-            if not hrp then
-                stopReplay(false)
-                return
-            end
-            local t = os.clock() - t0
-
-            while fi < #fr - 1 and fr[fi + 1].t <= t do
-                fi = fi + 1
-            end
-            local a, b = fr[fi], fr[fi + 1]
-            local alpha = math.clamp((t - a.t) / math.max(b.t - a.t, 1e-4), 0, 1)
-
-            -- postac: korekta do nagranej trasy (inputy i tak leca naprawde)
-            if SNAP_CHARACTER then
-                hrp.CFrame = a.chr:Lerp(b.chr, alpha)
-                hrp.AssemblyLinearVelocity = a.vel:Lerp(b.vel, alpha)
-            end
-
-            -- animacje 1:1 z nagrania
-            applyAnimations(a, t)
-
-            -- klawisze (W A S D, spacja)
-            while ei <= #ev and ev[ei].t <= t + INPUT_LEAD do
-                sendEvent(ev[ei])
-                ei = ei + 1
-            end
-
-            local now = os.clock()
-            if now - lastStatus > 0.2 then
-                lastStatus = now
-                setStatus(string.format("Replaying '%s' %.1fs / %.1fs", recName, math.min(t, total), total))
-            end
-
-            if t >= total and ei > #ev then
-                stopReplay(true)
-            end
-        end)
-    end
-
-    --------------------------------------------------
-    -- STEROWANIE
-    --------------------------------------------------
-    local function stopAll()
-        if uiState.recApproaching then
-            cancelApproach("Approach cancelled")
-        end
-        if recording then
-            stopRecording()
-        end
-        if replaying then
-            stopReplay(false)
-        end
-    end
-
-    local wasCapturing = false -- czy w poprzedniej klatce trwalo przypisywanie klawisza
-
-    local function autoTick()
-        wasCapturing = uiState.capturing ~= nil
-        if recording or replaying or uiState.recApproaching or next(autoStart) == nil then
-            return
-        end
-        local hrp = getHRP()
-        if not hrp then
-            return
-        end
-
-        local best, bestDist
-        for name, pos in pairs(autoStart) do
-            local d = (hrp.Position - pos).Magnitude
-            if d > AUTO_REARM then
-                autoArmed[name] = true
-            end
-            if autoArmed[name] and d <= AUTO_RADIUS and (not bestDist or d < bestDist) then
-                best, bestDist = name, d
-            end
-        end
-
-        if best then
-            autoArmed[best] = false
-            setStatus("Auto: starting '" .. best .. "'")
-            startReplay(best)
-        end
-    end
-
-    local function toggleByKey()
-        local message
-        if uiState.recApproaching then
-            cancelApproach("Approach cancelled")
-            message = "Approach cancelled"
-        elseif replaying then
-            stopReplay(false)
-            message = "Replay stopped"
-        elseif recording then
-            stopRecording()
-            message = "Recording stopped"
-        else
-            startRecording()
-            if recording then
-                message = "Recording started"
-            end
-        end
-        if message and uiState.notify then
-            pcall(uiState.notify, message)
-        end
-    end
-
-    local keyConn = UserInputService.InputBegan:Connect(function(input)
-        if not recEnabled then
-            return
-        end
-        -- przypisywanie klawisza (takze to, ktore wlasnie sie skonczylo) nie odpala nagrywania
-        if wasCapturing or uiState.capturing then
-            return
-        end
-        if UserInputService:GetFocusedTextBox() then
-            return
-        end
-        if uiState.matchesBind(input, uiState.recKey) then
-            toggleByKey()
+            setStatus("Load failed: '" .. name .. "'")
         end
     end)
 
-    -- blokada: polprzezroczysta nakladka na wszystko pod togglem (pochlania klikniecia)
-    local lockOverlay = Instance.new("Frame")
-    lockOverlay.Name = "RecLock"
-    lockOverlay.Position = UDim2.fromOffset(12, 42) -- padding strony (8 + 12) + toggle 30 + odstep 4
-    lockOverlay.Size = UDim2.new(1, -24, 1, -50)
-    lockOverlay.BackgroundColor3 = COLORS.panel
-    lockOverlay.BackgroundTransparency = 0.35
-    lockOverlay.BorderSizePixel = 0
-    lockOverlay.Active = true
-    lockOverlay.ZIndex = 50
-    lockOverlay.Visible = false
-    lockOverlay.Parent = uiState.content
-    addCorner(lockOverlay, 6)
-
-    local lockLabel = Instance.new("TextLabel")
-    lockLabel.Size = UDim2.new(1, -16, 0, 40)
-    lockLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-    lockLabel.Position = UDim2.fromScale(0.5, 0.5)
-    lockLabel.BackgroundTransparency = 1
-    lockLabel.FontFace = FontKit.Medium
-    lockLabel.TextSize = 15
-    lockLabel.TextWrapped = true
-    lockLabel.TextColor3 = COLORS.muted
-    lockLabel.Text = "Locked - turn on the Recorder toggle above to unlock this tab"
-    lockLabel.ZIndex = 51
-    lockLabel.Parent = lockOverlay
-
-    onRepaint(function()
-        lockOverlay.BackgroundColor3 = COLORS.panel
-        lockLabel.TextColor3 = COLORS.muted
-    end)
-
-    local lockToken = 0
-    local function syncLock(animate)
-        lockToken += 1
-        local mine = lockToken
-        local show = page.Visible and not recEnabled
-        if show then
-            lockOverlay.BackgroundTransparency = 0.35
-            lockLabel.TextTransparency = 0
-            lockOverlay.Visible = true
-        elseif animate and lockOverlay.Visible then
-            TweenService:Create(lockOverlay, TWEEN_FAST, { BackgroundTransparency = 1 }):Play()
-            TweenService:Create(lockLabel, TWEEN_FAST, { TextTransparency = 1 }):Play()
-            task.delay(0.2, function()
-                if lockToken == mine then
-                    lockOverlay.Visible = false
-                end
-            end)
-        else
-            lockOverlay.Visible = false
-        end
-    end
-    page:GetPropertyChangedSignal("Visible"):Connect(function()
-        syncLock(false)
-    end)
-
-    setEnabled = function(state, silent)
-        state = state and true or false
-        if state == recEnabled then
+    local deleteArmed = 0
+    deleteBtn.Activated:Connect(function()
+        local name = currentName()
+        if name == "" or not fileExists(pathFor(name)) then
+            setStatus("Pick a saved config to delete")
             return
         end
-        recEnabled = state
-        uiState.recEnabled = state
-        recToggleUpdate(state)
-
-        if state then
-            if not autoConn then
-                autoConn = RunService.Heartbeat:Connect(autoTick)
+        if deleteArmed ~= 0 then
+            deleteArmed = 0
+            deleteConfig(name)
+            if autoloadName == name then
+                autoloadName = nil
+                writeAutoload(nil)
             end
-            setStatus(hasFS and "Idle" or "No file API - recordings kept in memory only")
-        else
-            if autoConn then
-                autoConn:Disconnect()
-                autoConn = nil
-            end
-            stopAll()
-            for name in pairs(autoStart) do
-                autoStart[name], autoArmed[name] = nil, nil
-            end
+            deleteBtn.Text = "Delete"
+            deleteBtn.TextColor3 = deleteColor
+            setStatus("Deleted '" .. name .. "'")
+            refreshStartup()
             refreshList()
-            setStatus("Recorder disabled - turn it on above")
+            return
         end
-
-        syncLock(true)
-        if not silent then
-            saveBlacklist()
-        end
-    end
-    uiState.recSetEnabled = setEnabled
-
-    recToggleBtn.Activated:Connect(function()
-        setEnabled(not recEnabled)
-        notifyToggle("Recorder enabled", "Recorder disabled", recEnabled)
+        deleteArmed = os.clock()
+        local mine = deleteArmed
+        deleteBtn.Text = "Sure?"
+        deleteBtn.TextColor3 = Color3.fromRGB(255, 70, 80)
+        task.delay(2.5, function()
+            if deleteArmed == mine and deleteBtn.Parent then
+                deleteArmed = 0
+                deleteBtn.Text = "Delete"
+                deleteBtn.TextColor3 = deleteColor
+            end
+        end)
     end)
 
-    recBtn.Activated:Connect(startRecording)
-    stopBtn.Activated:Connect(stopAll)
-
-    -- Unload niszczy gui -> posprzataj (puszcza klawisze, przywraca kamere i animacje)
-    gui.Destroying:Connect(function()
-        if autoConn then
-            autoConn:Disconnect()
-            autoConn = nil
+    startupBtn.Activated:Connect(function()
+        local name = currentName()
+        if name == "" or not fileExists(pathFor(name)) then
+            setStatus("Pick a saved config first")
+            return
         end
-        keyConn:Disconnect()
-        stopAll()
-        uiAlive = false
+        if autoloadName == name then
+            autoloadName = nil
+            writeAutoload(nil)
+            setStatus("Startup load off")
+        else
+            autoloadName = name
+            writeAutoload(name)
+            setStatus("'" .. name .. "' loads on startup")
+        end
+        refreshStartup()
+        refreshList()
     end)
 
-    if recEnabled then
-        autoConn = RunService.Heartbeat:Connect(autoTick)
-    else
-        setStatus("Recorder disabled - turn it on above")
-    end
-    syncLock(false)
+    exportBtn.Activated:Connect(function()
+        local name = currentName()
+        local str = name ~= "" and exportString(name) or nil
+        if not str then
+            setStatus("Pick a saved config to export")
+            return
+        end
+        local fileName = name .. ".txt"
+        uiState.ensureDir(uiState.EXPORT_DIR)
+        local savedFile = (pcall(writefile, uiState.EXPORT_DIR .. "/" .. fileName, str))
+        local copied = uiState.clipSet(str)
+        if copied and savedFile then
+            setStatus("Exported '" .. name .. "': copied + " .. uiState.EXPORT_DIR .. "/" .. fileName)
+        elseif copied then
+            setStatus("Exported '" .. name .. "': copied to clipboard")
+        elseif savedFile then
+            importBox.Text = str
+            setStatus("Exported '" .. name .. "' to " .. uiState.EXPORT_DIR .. "/" .. fileName)
+        else
+            setStatus("Export failed")
+        end
+    end)
 
+    importBtn.Activated:Connect(function()
+        local sources = {}
+        local boxText = importBox.Text:match("^%s*(.-)%s*$")
+        if boxText ~= "" then
+            sources[1] = { text = boxText }
+        else
+            local clip = uiState.clipGet()
+            if clip then
+                clip = clip:match("^%s*(.-)%s*$")
+                if clip:sub(1, #CFG_PREFIX) == CFG_PREFIX then
+                    sources[#sources + 1] = { text = clip }
+                end
+            end
+            for _, file in ipairs(uiState.readImportFiles({ CFG_PREFIX })) do
+                sources[#sources + 1] = file
+            end
+        end
+        if #sources == 0 then
+            setStatus("Nothing to import: paste a string, copy one, or use " .. uiState.IMPORT_DIR)
+            return
+        end
+        local imported, failed = {}, 0
+        for _, source in ipairs(sources) do
+            local name = source.text:sub(1, #CFG_PREFIX) == CFG_PREFIX
+                and importConfigString(source.text) or nil
+            if name then
+                imported[#imported + 1] = name
+                if source.path then
+                    pcall(delfile, source.path)
+                end
+            else
+                failed += 1
+            end
+        end
+        if #imported > 0 then
+            importBox.Text = ""
+            nameBox.Text = imported[#imported]
+            setStatus("Imported " .. table.concat(imported, ", ") .. (failed > 0 and (" (" .. failed .. " invalid)") or ""))
+        else
+            setStatus("Import failed: invalid config string")
+        end
+        refreshList()
+    end)
+
+    refreshStartup()
     refreshList()
+
+    -- load on startup: runs once the whole UI above exists
+    if autoloadName then
+        task.defer(function()
+            task.wait(0.3)
+            if uiState.applyConfigText and loadConfig(autoloadName) then
+                setStatus("Loaded '" .. autoloadName .. "' on startup")
+                nameBox.Text = autoloadName
+            end
+        end)
+    end
 end)()
