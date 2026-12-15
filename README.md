@@ -1,1 +1,1 @@
-setAvatarSize(1)
+Stop skidding niggers
