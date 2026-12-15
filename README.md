@@ -1,1 +1,1 @@
-Stop skidding niggers
+Stop skidding
